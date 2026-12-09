@@ -12892,6 +12892,52 @@ button:focus-visible {
   box-shadow: inset 0 0 0 2px var(--ac);
 }
 
+.dv-add-btn:focus-visible,
+.dpv-btn-primary:focus-visible,
+.dv-btn-save:focus-visible,
+.dv-pill-act:focus-visible,
+.sbtn:focus-visible,
+.btn.pr:focus-visible,
+.pdf-gen-btn:focus-visible,
+.sub-add-btn:focus-visible,
+.cropper-btn-save:focus-visible,
+.notif-enable-btn:focus-visible,
+.receipt-viewer-btn.pr:focus-visible,
+.mob-nav-center:focus-visible,
+.thtog.on:focus-visible,
+[data-theme="light"] #thtog_desktop:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--bg);
+}
+
+[data-theme="light"] .dv-add-btn:focus-visible,
+[data-theme="light"] .dpv-btn-primary:focus-visible,
+[data-theme="light"] .dv-btn-save:focus-visible,
+[data-theme="light"] .dv-pill-act:focus-visible,
+[data-theme="light"] .sbtn:focus-visible,
+[data-theme="light"] .btn.pr:focus-visible,
+[data-theme="light"] .pdf-gen-btn:focus-visible,
+[data-theme="light"] .sub-add-btn:focus-visible,
+[data-theme="light"] .cropper-btn-save:focus-visible,
+[data-theme="light"] .notif-enable-btn:focus-visible,
+[data-theme="light"] .receipt-viewer-btn.pr:focus-visible,
+[data-theme="light"] .mob-nav-center:focus-visible,
+[data-theme="light"] .thtog.on:focus-visible,
+[data-theme="light"] #thtog_desktop:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--sf);
+}
+
+.evt-color-swatch:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--ac);
+  outline-offset: 3px;
+}
+
+.evt-color-swatch.active:focus-visible {
+  box-shadow: 0 0 0 2.5px var(--bg), 0 0 0 5px var(--ac), 0 6px 20px rgba(0,0,0,0.3);
+  outline: 2px solid var(--tx);
+  outline-offset: 6px;
+}
+
 .notif-enable-btn {
   margin-left: auto;
   background: var(--ac);

@@ -3680,7 +3680,7 @@
       if (_cropperInput) _cropperInput.value = '';
       if (_cropper) { _cropper.destroy(); _cropper = null; }
       const img = document.getElementById('cropperImage');
-      if (img) img.removeAttribute('src');
+      if (img) { img.onload = null; img.removeAttribute('src'); }
     }
 
     document.getElementById('cropCancel').addEventListener('click', closeCropper);
@@ -3750,7 +3750,7 @@
           document.getElementById('cropperModal').classList.remove('vis');
           c.destroy(); _cropper = null;
           const cropImg = document.getElementById('cropperImage');
-          if (cropImg) cropImg.removeAttribute('src');
+          if (cropImg) { cropImg.onload = null; cropImg.removeAttribute('src'); }
         }, 'image/jpeg', 0.85);
       } catch (err) {
         showToast("Crop Save Error: " + err.message, "er");
@@ -5060,7 +5060,7 @@
       }
       const btnText = w.querySelector('.cs-val');
       if (btnText) {
-        const safeText = esc(text);
+        const safeText = esc(text ?? '');
         if (id === 'cs-eCat' || id === 'cs-recCat') {
           const displayIcon = iconHtml || (typeof CICO !== 'undefined' ? CICO[val] : '✦');
           btnText.innerHTML = `<span class="bg ct" data-cat="${escAttr(val)}" style="margin:0;font-size:12px;padding:4px 10px;display:inline-flex;align-items:center;line-height:1;box-shadow:none;">${displayIcon} <span style="margin-left:4px;">${safeText}</span></span>`;
@@ -8445,7 +8445,7 @@
         txFiltHtml += evts.map(e => {
           const c = getLegibleColor(e.color);
           const icon = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c};"></span>`;
-          return `<button type="button" class="cs-opt${prev === e.id ? ' act' : ''}" data-val="${e.id}" onclick="setEvtTxFilt('${e.id}')">${icon} <span>${esc(e.name)}</span></button>`;
+          return `<button type="button" class="cs-opt${prev === e.id ? ' act' : ''}" data-val="${escAttr(e.id)}" onclick="setEvtTxFilt(${escAttr(JSON.stringify(e.id))})">${icon} <span>${esc(e.name)}</span></button>`;
         }).join('');
         evtTxFiltMenu.innerHTML = txFiltHtml;
         cEventFilt = (prev === 'all' || events[prev]) ? prev : 'all';
@@ -8467,7 +8467,7 @@
         iHtml += evts.map(e => {
           const c = getLegibleColor(e.color);
           const icon = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c};"></span>`;
-          return `<button type="button" class="cs-opt${prev === e.id ? ' act' : ''}" data-val="${e.id}" onclick="setInsightEventFilt('${e.id}')">${icon} <span>${esc(e.name)}</span></button>`;
+          return `<button type="button" class="cs-opt${prev === e.id ? ' act' : ''}" data-val="${escAttr(e.id)}" onclick="setInsightEventFilt(${escAttr(JSON.stringify(e.id))})">${icon} <span>${esc(e.name)}</span></button>`;
         }).join('');
         insightEvtMenu.innerHTML = iHtml;
         const iBtn = document.querySelector('#cs-insightEvt .cs-val');
@@ -9537,6 +9537,15 @@
               minDateObj.setDate(minDateObj.getDate() - wDays);
               const minD = getLocalIsoDateStr(minDateObj);
 
+              const maxDateObj = new Date(dueD);
+              maxDateObj.setDate(maxDateObj.getDate() + wDays);
+              const maxDTarget = getLocalIsoDateStr(maxDateObj);
+
+              const nextDueAfterThis = computeNextDue(currentDue, data.freq, data.customDays, data.billingDay);
+
+              // If computeNextDue returns the same date (e.g. corrupted freq/customDays),
+              // break immediately. Without this, the loop creates MAX_CYCLES duplicate
+              // auto-transactions all dated on the same day.
               if (nextDueAfterThis === currentDue) {
                 console.warn(`checkAndTriggerRecurring: stall detected for "${data.name}" — nextDue stuck at ${currentDue}`);
                 break;
@@ -10381,12 +10390,10 @@
     function openAddRecurring() {
       if (!userId) { showToast('Sign in to add subscriptions', 'er'); return; }
       editingRecurringId = null;
+      window._editRecSnapshot = null;
       currentRecType = 'expense';
       currentRecFreq = 'monthly';
       currentRecMode = 'online';
-      document.getElementById('recurringModTitle').textContent = 'New Subscription';
-      editingRecurringId = null;
-      window._editRecSnapshot = null;
       document.getElementById('recurringModTitle').textContent = 'New Subscription';
       const recSaveBtn = document.getElementById('recurringModSaveBtn');
       recSaveBtn.textContent = 'Create Subscription';
