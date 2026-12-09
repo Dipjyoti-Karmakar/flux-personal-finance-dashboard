@@ -1704,6 +1704,13 @@
               </div>
             </div>
 
+            <label class="dv-label">Mode</label>
+            <div class="dv-role-toggle">
+              <button type="button" class="dv-role-btn dv-role-act" id="lendModeUPI" onclick="setLendMode('upi')">UPI
+                / Online</button>
+              <button type="button" class="dv-role-btn" id="lendModeCash" onclick="setLendMode('cash')">Cash</button>
+            </div>
+
             <label class="dv-label" for="lendNote">Note / Description</label>
             <input type="text" id="lendNote" class="dv-input" placeholder="e.g. Lunch split, Trip, Loan"
               maxlength="120">
@@ -9517,11 +9524,6 @@
               minDateObj.setDate(minDateObj.getDate() - wDays);
               const minD = getLocalIsoDateStr(minDateObj);
 
-              const maxDateObj = new Date(dueD);
-              maxDateObj.setDate(maxDateObj.getDate() + wDays);
-              // If computeNextDue returns the same date (e.g. corrupted freq/customDays),
-              // break immediately. Without this, the loop creates MAX_CYCLES duplicate
-              // auto-transactions all dated on the same day.
               if (nextDueAfterThis === currentDue) {
                 console.warn(`checkAndTriggerRecurring: stall detected for "${data.name}" — nextDue stuck at ${currentDue}`);
                 break;
@@ -14259,6 +14261,7 @@
     let _debtRole = 'borrower';
     let _payMode = 'upi';
     let _lendTxType = 'give';
+    let _lendMode = 'upi';
     let _unsubDebtPersons = null;
     let _unsubDebtRecords = null;
     let _unsubDebtLogs = null;
@@ -15772,12 +15775,22 @@
       );
     }
 
+    function _applyDebtModeButtons(upiId, cashId, mode) {
+      const u = document.getElementById(upiId);
+      const c = document.getElementById(cashId);
+      if (u) u.classList.toggle('dv-role-act', mode === 'upi');
+      if (c) c.classList.toggle('dv-role-act', mode === 'cash');
+    }
+
+    function dvFormatDebtMode(mode) {
+      if (mode === 'cash') return 'Cash';
+      if (mode === 'upi') return 'UPI / Online';
+      return '';
+    }
+
     function setPayMode(m) {
-      _payMode = m;
-      const u = document.getElementById('payModeUPI');
-      const c = document.getElementById('payModeCash');
-      if (u) u.classList.toggle('dv-role-act', m === 'upi');
-      if (c) c.classList.toggle('dv-role-act', m === 'cash');
+      _payMode = m === 'cash' ? 'cash' : 'upi';
+      _applyDebtModeButtons('payModeUPI', 'payModeCash', _payMode);
     }
 
     function fillFullDebtPayment() {
@@ -15868,7 +15881,7 @@
           editDiffs = dvBuildDiffs([
             ['Amount', dvFmt(targetRec.amount), dvFmt(amt)],
             ['Date', dvFormatDate(targetRec.date), dvFormatDate(dateVal)],
-            ['Mode', targetRec.mode === 'cash' ? 'Cash' : 'UPI / Online', _payMode === 'cash' ? 'Cash' : 'UPI / Online'],
+            ['Mode', dvFormatDebtMode(targetRec.mode), dvFormatDebtMode(_payMode)],
             ['Note', targetRec.note, noteVal]
           ]);
           targetRec.amount = amt;
@@ -16004,6 +16017,11 @@
       if (k) k.classList.toggle('dv-role-act', t === 'take');
     }
 
+    function setLendMode(m) {
+      _lendMode = m === 'cash' ? 'cash' : 'upi';
+      _applyDebtModeButtons('lendModeUPI', 'lendModeCash', _lendMode);
+    }
+
     function openLendMoreModal(defaultType, editRecordId) {
       const p = debtPersons.find(x => x.id === _currentDebtPersonId);
       if (!p) return;
@@ -16026,6 +16044,7 @@
         ? (rec.type === 'borrow_more' ? 'take' : 'give')
         : (defaultType || (p.role === 'lender' ? 'take' : 'give'));
       setLendTxType(txType);
+      setLendMode(rec && rec.mode === 'cash' ? 'cash' : 'upi');
 
       openDebtModal('debtLendModal', 'lendAmount');
     }
@@ -16064,12 +16083,14 @@
             ['Type', targetRec.type === 'borrow_more' ? 'Borrowed (Payable)' : 'Lent (Receivable)', isGive ? 'Lent (Receivable)' : 'Borrowed (Payable)'],
             ['Amount', dvFmt(targetRec.amount), dvFmt(amt)],
             ['Date', dvFormatDate(targetRec.date), dvFormatDate(dateVal)],
+            ['Mode', dvFormatDebtMode(targetRec.mode), dvFormatDebtMode(_lendMode)],
             ['Note', targetRec.note, noteVal]
           ]);
           targetRec.type = isGive ? 'lend_more' : 'borrow_more';
           targetRec.amount = amt;
           targetRec.date = dateVal;
           targetRec.note = noteVal;
+          targetRec.mode = _lendMode;
         } else {
           targetRec = {
             id: dvId(),
@@ -16079,7 +16100,7 @@
             amount: amt,
             date: dateVal,
             note: noteVal,
-            mode: 'other',
+            mode: _lendMode,
             runningBalance: 0,
             createdAt: Date.now()
           };
@@ -16102,6 +16123,7 @@
               personName: p.name,
               recordId: targetRec.id,
               amt,
+              mode: _lendMode,
               date: dateVal,
               note: noteVal,
               m: 'Updated ' + (isGive ? 'receivable' : 'payable') + ' entry with ' + p.name,
@@ -16115,6 +16137,7 @@
             personName: p.name,
             recordId: targetRec.id,
             amt,
+            mode: _lendMode,
             date: dateVal,
             note: noteVal,
             m: (isGive ? 'Lent ' : 'Borrowed ') + dvFmt(amt) + (isGive ? ' to ' : ' from ') + p.name
@@ -16810,6 +16833,7 @@
     window.closeDebtPersonModal = closeDebtPersonModal;
     window.setDebtRole = setDebtRole;
     window.setLendTxType = setLendTxType;
+    window.setLendMode = setLendMode;
     window.saveDebtPerson = saveDebtPerson;
     window.openRecordPaymentModal = openRecordPaymentModal;
     window.closePaymentModal = closePaymentModal;
