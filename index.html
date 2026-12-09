@@ -468,7 +468,7 @@
               <div class="fd full-mob"><label>Category</label>
                 <div class="custom-sel-wrapper" id="txC-wrapper">
                   <div class="custom-sel-trigger" id="txCTrigger" onclick="toggleCustomSelect()" tabindex="0"
-                    role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="txCOptions"
+                    role="combobox" aria-label="Category" aria-haspopup="listbox" aria-expanded="false" aria-controls="txCOptions"
                     onkeydown="handleCustomSelectKey(event)">
                     <span class="custom-sel-label" id="txCLabel">Select Category</span>
                     <span class="custom-sel-arrow">▼</span>
@@ -501,8 +501,7 @@
                   MB)</span></label>
               <label class="receipt-drop" id="receiptAddDrop" for="receiptAddFile">
                 <span id="receiptAddLabel">Click or drag to attach receipt</span>
-                <input type="file" id="receiptAddFile" accept=".jpg,.jpeg,.png,.webp,.gif,.pdf" style="display:none"
-                  onchange="if(window.previewReceipt)window.previewReceipt('add',this)">
+                <input type="file" id="receiptAddFile" accept=".jpg,.jpeg,.png,.webp,.gif,.pdf" style="display:none">
               </label>
               <div class="receipt-prog-container" id="receiptAddProgContainer" style="display:none">
                 <div class="receipt-prog-header">
@@ -618,8 +617,8 @@
 
         <!-- By Category -->
         <div class="pn pn-fixed section-in-down" id="catAreaWrap" style="animation-delay:.2s;">
-          <div class="ph"><span class="pt">By Category</span><span class="pb mob-only view-all-link"
-              style="display:none;" onclick="toggleViewAllCats();">View All</span></div>
+          <div class="ph"><span class="pt">By Category</span><button type="button" class="pb mob-only view-all-link"
+              style="display:none;background:none;border:none;padding:0;" onclick="toggleViewAllCats();">View All</button></div>
           <div class="ca cat-area-body" id="ctArea">
             <div class="empty-state" style="padding:24px 16px">
               <div class="empty-icon">📂</div>
@@ -668,8 +667,8 @@
         <div class="ph">
           <span class="pt">Insights</span>
           <div class="ph-actions" style="display:flex;align-items:center;gap:8px;">
-            <button id="insightFilterBtn" class="insight-filter-btn" onclick="toggleInsightFilter()"
-              title="Filter Insights" aria-controls="insightFilterBox" aria-expanded="false"><svg
+            <button type="button" id="insightFilterBtn" class="insight-filter-btn" onclick="toggleInsightFilter()"
+              title="Filter Insights" aria-label="Filter Insights" aria-controls="insightFilterBox" aria-expanded="false"><svg
                 class="sub-filter-btn-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                 stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
                 <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
@@ -840,8 +839,8 @@
             </svg>
             <input type="text" id="subSearchInput" class="sub-search-input" placeholder="Search subscriptions…"
               oninput="applySubFilters()" autocomplete="off" spellcheck="false">
-            <button class="sub-search-clear" id="subSearchClear" onclick="clearSubSearch()" title="Clear"
-              style="display:none">✕</button>
+            <button type="button" class="sub-search-clear" id="subSearchClear" onclick="clearSubSearch()" title="Clear"
+              aria-label="Clear search" style="display:none">✕</button>
           </div>
           <div class="sub-filter-pills sub-type-pills" id="subTypePills" title="Filter by Type">
             <button class="sub-fpill act" data-type="all" onclick="setSubType(this,'all')">All Types</button>
@@ -1197,17 +1196,17 @@
               </button>
             </div>
 
-            <div class="dv-filter-row" role="tablist" aria-label="Filter accounts">
-              <button type="button" class="dv-pill dv-pill-act" id="dvPillAll" onclick="setDebtFilter('all')">
+            <div class="dv-filter-row" role="group" aria-label="Filter accounts">
+              <button type="button" class="dv-pill dv-pill-act" id="dvPillAll" aria-pressed="true" onclick="setDebtFilter('all')">
                 All <span class="dv-pill-cnt" id="dvCntAll">0</span>
               </button>
-              <button type="button" class="dv-pill" id="dvPillOwed" onclick="setDebtFilter('owed')">
+              <button type="button" class="dv-pill" id="dvPillOwed" aria-pressed="false" onclick="setDebtFilter('owed')">
                 Receivable <span class="dv-pill-cnt" id="dvCntOwed">0</span>
               </button>
-              <button type="button" class="dv-pill" id="dvPillIOwe" onclick="setDebtFilter('iowe')">
+              <button type="button" class="dv-pill" id="dvPillIOwe" aria-pressed="false" onclick="setDebtFilter('iowe')">
                 Payable <span class="dv-pill-cnt" id="dvCntIOwe">0</span>
               </button>
-              <button type="button" class="dv-pill" id="dvPillSettled" onclick="setDebtFilter('settled')">
+              <button type="button" class="dv-pill" id="dvPillSettled" aria-pressed="false" onclick="setDebtFilter('settled')">
                 Settled <span class="dv-pill-cnt" id="dvCntSettled">0</span>
               </button>
             </div>
@@ -1646,9 +1645,9 @@
               <div>
                 <label class="dv-label">Mode</label>
                 <div class="dv-role-toggle">
-                  <button type="button" class="dv-role-btn dv-role-act" id="payModeUPI" onclick="setPayMode('upi')">UPI
+                  <button type="button" class="dv-role-btn dv-role-act" id="payModeUPI" aria-pressed="true" onclick="setPayMode('upi')">UPI
                     / Online</button>
-                  <button type="button" class="dv-role-btn" id="payModeCash" onclick="setPayMode('cash')">Cash</button>
+                  <button type="button" class="dv-role-btn" id="payModeCash" aria-pressed="false" onclick="setPayMode('cash')">Cash</button>
                 </div>
               </div>
             </div>
@@ -1681,10 +1680,10 @@
             <input type="hidden" id="debtLendRecordId">
             <label class="dv-label">Entry Type</label>
             <div class="dv-role-toggle" style="margin-bottom:4px;">
-              <button type="button" class="dv-role-btn dv-role-act" id="lendTypeGive"
+              <button type="button" class="dv-role-btn dv-role-act" id="lendTypeGive" aria-pressed="true"
                 onclick="setLendTxType('give')">Lent
                 (Receivable)</button>
-              <button type="button" class="dv-role-btn" id="lendTypeTake" onclick="setLendTxType('take')">Borrowed
+              <button type="button" class="dv-role-btn" id="lendTypeTake" aria-pressed="false" onclick="setLendTxType('take')">Borrowed
                 (Payable)</button>
             </div>
 
@@ -1693,7 +1692,7 @@
               inputmode="decimal">
             <div class="dv-field-err" id="debtLendAmtErr" style="display:none;"></div>
 
-            <div class="dv-input-row">
+            <div class="dv-input-row" id="lendDateRow">
               <div>
                 <label class="dv-label" for="lendDate">Date</label>
                 <input type="date" id="lendDate" class="dv-input">
@@ -1706,9 +1705,9 @@
 
             <label class="dv-label">Mode</label>
             <div class="dv-role-toggle">
-              <button type="button" class="dv-role-btn dv-role-act" id="lendModeUPI" onclick="setLendMode('upi')">UPI
+              <button type="button" class="dv-role-btn dv-role-act" id="lendModeUPI" aria-pressed="true" onclick="setLendMode('upi')">UPI
                 / Online</button>
-              <button type="button" class="dv-role-btn" id="lendModeCash" onclick="setLendMode('cash')">Cash</button>
+              <button type="button" class="dv-role-btn" id="lendModeCash" aria-pressed="false" onclick="setLendMode('cash')">Cash</button>
             </div>
 
             <label class="dv-label" for="lendNote">Note / Description</label>
@@ -1815,19 +1814,19 @@
 
   <!-- Import Modal -->
   <div class="bk" id="impMod">
-    <div class="mo">
-      <div class="mh"><span class="mti">Import Transactions</span><button class="mc2" onclick="closeMod()">×</button>
+    <div class="mo" role="dialog" aria-modal="true" aria-labelledby="impModTitle">
+      <div class="mh"><span class="mti" id="impModTitle">Import Transactions</span><button type="button" class="mc2" onclick="closeMod()" aria-label="Close">×</button>
       </div>
       <div class="mb" id="modBody"></div>
-      <div class="mf"><button class="btn" onclick="closeMod()">Cancel</button><button class="btn pr" id="impBtn"
+      <div class="mf"><button type="button" class="btn" onclick="closeMod()">Cancel</button><button type="button" class="btn pr" id="impBtn"
           onclick="attemptImport()" disabled>Import Valid Rows</button></div>
     </div>
   </div>
 
   <!-- Edit Modal -->
   <div class="bk" id="editMod">
-    <div class="mo" style="max-width:440px;">
-      <div class="mh"><span class="mti">Edit Transaction</span><button class="mc2" onclick="closeEditMod()">×</button>
+    <div class="mo" role="dialog" aria-modal="true" aria-labelledby="editModTitle" style="max-width:440px;">
+      <div class="mh"><span class="mti" id="editModTitle">Edit Transaction</span><button type="button" class="mc2" onclick="closeEditMod()" aria-label="Close">×</button>
       </div>
       <div class="mb">
         <div class="fb2" style="padding:0">
@@ -1930,8 +1929,7 @@
                   <path
                     d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
                 </svg> Click or drag to attach receipt</span>
-              <input type="file" id="eReceiptFile" accept=".jpg,.jpeg,.png,.webp,.gif,.pdf" style="display:none"
-                onchange="if(window.previewReceipt)window.previewReceipt('edit',this)">
+              <input type="file" id="eReceiptFile" accept=".jpg,.jpeg,.png,.webp,.gif,.pdf" style="display:none">
             </label>
             <div class="receipt-prog-container" id="eReceiptProgContainer" style="display:none">
               <div class="receipt-prog-header">
@@ -1954,8 +1952,8 @@
         </div>
       </div>
       <div class="mf">
-        <button class="btn" onclick="closeEditMod()">Cancel</button>
-        <button class="btn pr" onclick="saveEditTx()">Save Changes</button>
+        <button type="button" class="btn" onclick="closeEditMod()">Cancel</button>
+        <button type="button" class="btn pr" onclick="saveEditTx()">Save Changes</button>
       </div>
     </div>
   </div>
@@ -1987,35 +1985,27 @@
 
   <!-- Event Modal -->
   <div class="bk" id="eventMod">
-    <div class="mo" style="max-width:440px;">
-      <div class="mh"><span class="mti" id="eventModTitle">New Event</span><button class="mc2"
-          onclick="closeEventMod()">×</button></div>
+    <div class="mo" role="dialog" aria-modal="true" aria-labelledby="eventModTitle" style="max-width:440px;">
+      <div class="mh"><span class="mti" id="eventModTitle">New Event</span><button type="button" class="mc2"
+          onclick="closeEventMod()" aria-label="Close">×</button></div>
       <div class="mb">
         <div class="fb2" style="padding:0">
           <div class="fd full-mob" style="margin-bottom:14px;">
-            <label
-              style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:6px;display:block;">Event
-              Name</label>
-            <input type="text" id="evtName" placeholder="e.g. Birthday Trip" maxlength="60"
-              style="width:100%;box-sizing:border-box;">
+            <label class="mod-field-label" for="evtName">Event Name</label>
+            <input type="text" id="evtName" placeholder="e.g. Birthday Trip" maxlength="60">
           </div>
-          <div class="fr" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+          <div class="fr mod-grid-2">
             <div class="fd">
-              <label
-                style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:6px;display:block;">Start
-                Date</label>
-              <input type="date" id="evtStart" style="width:100%;box-sizing:border-box;">
+              <label class="mod-field-label" for="evtStart">Start Date</label>
+              <input type="date" id="evtStart">
             </div>
             <div class="fd">
-              <label
-                style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:6px;display:block;">End
-                Date</label>
-              <input type="date" id="evtEnd" style="width:100%;box-sizing:border-box;">
+              <label class="mod-field-label" for="evtEnd">End Date</label>
+              <input type="date" id="evtEnd">
             </div>
           </div>
           <div class="fd full-mob" style="margin-bottom:14px;">
-            <label
-              style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:10px;display:block;">Event
+            <label class="mod-field-label" style="margin-bottom:10px;">Event
               Color <span id="evtColorAssignedLabel"
                 style="margin-left:6px;font-size:9px;padding:2px 7px;border-radius:10px;background:rgba(93,186,138,0.12);color:var(--in);border:1px solid rgba(93,186,138,0.25);display:none;">assigned</span></label>
             <div class="evt-color-section">
@@ -2043,36 +2033,30 @@
         </div>
       </div>
       <div class="mf">
-        <button class="btn" onclick="closeEventMod()">Cancel</button>
-        <button class="btn pr" id="eventModSaveBtn" onclick="saveEventMod()">Create Event</button>
+        <button type="button" class="btn" onclick="closeEventMod()">Cancel</button>
+        <button type="button" class="btn pr" id="eventModSaveBtn" onclick="saveEventMod()">Create Event</button>
       </div>
     </div>
   </div>
 
   <!-- Recurring Transaction Modal -->
   <div class="bk" id="recurringMod">
-    <div class="mo" style="max-width:480px;">
-      <div class="mh"><span class="mti" id="recurringModTitle">New Subscription</span><button class="mc2"
-          onclick="closeRecurringMod()">×</button></div>
+    <div class="mo" role="dialog" aria-modal="true" aria-labelledby="recurringModTitle" style="max-width:480px;">
+      <div class="mh"><span class="mti" id="recurringModTitle">New Subscription</span><button type="button" class="mc2"
+          onclick="closeRecurringMod()" aria-label="Close">×</button></div>
       <div class="mb">
         <div class="fb2" style="padding:0">
           <div class="fd full-mob" style="margin-bottom:14px;">
-            <label
-              style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:6px;display:block;">Name</label>
-            <input type="text" id="recName" placeholder="e.g. Netflix, Rent, Salary" maxlength="60"
-              style="width:100%;box-sizing:border-box;">
+            <label class="mod-field-label" for="recName">Name</label>
+            <input type="text" id="recName" placeholder="e.g. Netflix, Rent, Salary" maxlength="60">
           </div>
-          <div class="fr" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+          <div class="fr mod-grid-2">
             <div class="fd">
-              <label
-                style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:6px;display:block;">Amount
-                (₹)</label>
-              <input type="number" id="recAmount" placeholder="0.00" min="0.01" step="0.01"
-                style="width:100%;box-sizing:border-box;">
+              <label class="mod-field-label" for="recAmount">Amount (₹)</label>
+              <input type="number" id="recAmount" placeholder="0.00" min="0.01" step="0.01">
             </div>
             <div class="fd">
-              <label
-                style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:6px;display:block;">Category</label>
+              <label class="mod-field-label">Category</label>
               <div class="cs-wrap" id="cs-recCat">
                 <input type="hidden" id="recCat">
                 <button class="cs-btn" type="button" onclick="toggleCS('cs-recCat')"
@@ -2131,35 +2115,28 @@
             </div>
           </div>
           <div style="margin-bottom:14px;">
-            <label
-              style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:8px;display:block;">Frequency</label>
+            <label class="mod-field-label" style="margin-bottom:8px;">Frequency</label>
             <div class="freq-grid" style="grid-template-columns:repeat(5,1fr);">
-              <button class="freq-btn act" id="freqMonthly" onclick="setRecFreq('monthly')">Monthly</button>
-              <button class="freq-btn" id="freqWeekly" onclick="setRecFreq('weekly')">Weekly</button>
-              <button class="freq-btn" id="freqYearly" onclick="setRecFreq('yearly')">Yearly</button>
-              <button class="freq-btn" id="freqDaily" onclick="setRecFreq('daily')">Daily</button>
-              <button class="freq-btn" id="freqCustom" onclick="setRecFreq('custom')">Custom</button>
+              <button type="button" class="freq-btn act" id="freqMonthly" onclick="setRecFreq('monthly')">Monthly</button>
+              <button type="button" class="freq-btn" id="freqWeekly" onclick="setRecFreq('weekly')">Weekly</button>
+              <button type="button" class="freq-btn" id="freqYearly" onclick="setRecFreq('yearly')">Yearly</button>
+              <button type="button" class="freq-btn" id="freqDaily" onclick="setRecFreq('daily')">Daily</button>
+              <button type="button" class="freq-btn" id="freqCustom" onclick="setRecFreq('custom')">Custom</button>
             </div>
             <div id="recCustomDaysRow" style="display:none; margin-top:10px;">
-              <label
-                style="font-size:9px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px;display:block;">Custom
+              <label class="mod-field-label" for="recCustomDays" style="font-size:9px;">Custom
                 Days Interval</label>
-              <input type="number" id="recCustomDays" placeholder="e.g. 28" min="1" step="1"
-                style="width:100%; box-sizing:border-box;">
+              <input type="number" id="recCustomDays" placeholder="e.g. 28" min="1" step="1">
             </div>
             <div style="margin-top:10px; margin-bottom: 10px;">
-              <label
-                style="font-size:9px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px;display:block;">Times
+              <label class="mod-field-label" for="recTimesActive" style="font-size:9px;">Times
                 Active (Optional)</label>
-              <input type="number" id="recTimesActive" placeholder="e.g. 3" min="1" step="1"
-                style="width:100%; box-sizing:border-box;">
+              <input type="number" id="recTimesActive" placeholder="e.g. 3" min="1" step="1">
             </div>
           </div>
           <div class="fd full-mob" style="margin-bottom:4px;">
-            <label
-              style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:6px;display:block;">Next
-              Due Date</label>
-            <input type="date" id="recNextDue" style="width:100%;box-sizing:border-box;">
+            <label class="mod-field-label" for="recNextDue">Next Due Date</label>
+            <input type="date" id="recNextDue">
           </div>
           <!-- ⚙️ Auto-Log Toggle -->
           <div class="rec-autolog-row" id="recAutoLogRow">
@@ -2167,41 +2144,38 @@
               <span class="rec-autolog-title">Auto-log transaction when due</span>
               <span class="rec-autolog-sub" id="recAutoLogSub">Transaction is created automatically</span>
             </div>
-            <button class="thtog" id="recAutoLogToggle" onclick="toggleRecAutoLog()"
-              aria-label="Toggle auto-log"></button>
+            <button type="button" class="thtog" id="recAutoLogToggle" role="switch" aria-checked="true"
+              onclick="toggleRecAutoLog()" aria-label="Toggle auto-log"></button>
           </div>
         </div>
       </div>
       <div class="mf">
-        <button class="btn" onclick="closeRecurringMod()">Cancel</button>
-        <button class="btn pr" id="recurringModSaveBtn" onclick="saveRecurringMod()">Create Subscription</button>
+        <button type="button" class="btn" onclick="closeRecurringMod()">Cancel</button>
+        <button type="button" class="btn pr" id="recurringModSaveBtn" onclick="saveRecurringMod()">Create Subscription</button>
       </div>
     </div>
   </div>
 
   <!-- PDF Report Modal -->
   <div class="bk" id="reportMod">
-    <div class="mo" style="max-width:500px;">
-      <div class="mh"><span class="mti" id="reportModTitle">Generate PDF Report</span><button class="mc2"
-          onclick="closeReportMod()">×</button></div>
+    <div class="mo" role="dialog" aria-modal="true" aria-labelledby="reportModTitle" style="max-width:500px;">
+      <div class="mh"><span class="mti" id="reportModTitle">Generate PDF Report</span><button type="button" class="mc2"
+          onclick="closeReportMod()" aria-label="Close">×</button></div>
       <div class="mb">
         <div class="fb2" style="padding:0">
           <div style="margin-bottom:16px;">
-            <label
-              style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:8px;display:block;">Report
-              Period</label>
+            <label class="mod-field-label" style="margin-bottom:8px;">Report Period</label>
             <div class="report-period-tabs">
-              <button class="rpt-tab act" id="rptPeriodMonth" onclick="setReportPeriod('month')">Month</button>
-              <button class="rpt-tab" id="rptPeriodYear" onclick="setReportPeriod('year')">Year</button>
-              <button class="rpt-tab" id="rptPeriodCustom" onclick="setReportPeriod('custom')">Custom</button>
-              <button class="rpt-tab" id="rptPeriodEvent" onclick="setReportPeriod('event')">Event</button>
+              <button type="button" class="rpt-tab act" id="rptPeriodMonth" onclick="setReportPeriod('month')">Month</button>
+              <button type="button" class="rpt-tab" id="rptPeriodYear" onclick="setReportPeriod('year')">Year</button>
+              <button type="button" class="rpt-tab" id="rptPeriodCustom" onclick="setReportPeriod('custom')">Custom</button>
+              <button type="button" class="rpt-tab" id="rptPeriodEvent" onclick="setReportPeriod('event')">Event</button>
             </div>
           </div>
           <div id="rptMonthYearRow" class="report-row">
             <div class="fd">
-              <label
-                style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:6px;display:block;">Month</label>
-              <select id="rptMonth" style="width:100%;box-sizing:border-box;">
+              <label class="mod-field-label" for="rptMonth">Month</label>
+              <select id="rptMonth">
                 <option value="1">January</option>
                 <option value="2">February</option>
                 <option value="3">March</option>
@@ -2217,43 +2191,35 @@
               </select>
             </div>
             <div class="fd">
-              <label
-                style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:6px;display:block;">Year</label>
-              <select id="rptYear" style="width:100%;box-sizing:border-box;"></select>
+              <label class="mod-field-label" for="rptYear">Year</label>
+              <select id="rptYear"></select>
             </div>
           </div>
           <div id="rptYearOnlyRow" style="display:none;margin-bottom:14px;">
-            <label
-              style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:6px;display:block;">Year</label>
-            <select id="rptYearOnly" style="width:100%;box-sizing:border-box;"></select>
+            <label class="mod-field-label" for="rptYearOnly">Year</label>
+            <select id="rptYearOnly"></select>
           </div>
           <div id="rptCustomRow" class="report-custom" style="display:none;">
             <div class="report-row" style="margin-bottom:0;">
               <div class="fd">
-                <label
-                  style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:6px;display:block;">From</label>
-                <input type="date" id="rptFrom" style="width:100%;box-sizing:border-box;">
+                <label class="mod-field-label" for="rptFrom">From</label>
+                <input type="date" id="rptFrom">
               </div>
               <div class="fd">
-                <label
-                  style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:6px;display:block;">To</label>
-                <input type="date" id="rptTo" style="width:100%;box-sizing:border-box;">
+                <label class="mod-field-label" for="rptTo">To</label>
+                <input type="date" id="rptTo">
               </div>
             </div>
           </div>
           <div id="rptEventRow" style="display:none;margin-bottom:14px;">
-            <label
-              style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:6px;display:block;">Select
-              Event</label>
-            <select id="rptEvent" style="width:100%;box-sizing:border-box;">
+            <label class="mod-field-label" for="rptEvent">Select Event</label>
+            <select id="rptEvent">
               <option value="">-- Select Event --</option>
             </select>
           </div>
           <div
             style="margin-bottom:16px;padding:16px;background:var(--s2);border:1px solid var(--bd);border-radius:var(--r);">
-            <label
-              style="font-size:10px;color:var(--mu);font-family:'DM Mono',monospace;letter-spacing:1px;text-transform:uppercase;font-weight:600;margin-bottom:12px;display:block;">Include
-              in Report</label>
+            <label class="mod-field-label" style="margin-bottom:12px;">Include in Report</label>
             <div style="display:flex;flex-direction:column;gap:2px;">
               <label class="flux-checkbox-wrap">
                 <input type="checkbox" id="rptIncome" class="flux-checkbox" checked>
@@ -2269,7 +2235,7 @@
               </label>
             </div>
           </div>
-          <button class="pdf-gen-btn" id="pdfGenBtn" onclick="generatePDF()">📄 Generate &amp; Download PDF</button>
+          <button type="button" class="pdf-gen-btn" id="pdfGenBtn" onclick="generatePDF()">📄 Generate &amp; Download PDF</button>
         </div>
       </div>
     </div>
@@ -2294,7 +2260,7 @@
 
   <!-- ── Receipt Viewer Modal ─────────────────────────────────────────────── -->
   <div id="receiptViewerMod" onclick="if(event.target===this)closeReceiptViewer()">
-    <div class="receipt-viewer-box">
+    <div class="receipt-viewer-box" role="dialog" aria-modal="true" aria-labelledby="rvTitle">
       <div class="receipt-viewer-header">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ac)" stroke-width="2"
           stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
@@ -2337,8 +2303,8 @@
   </div>
 
   <!-- Cropper Modal -->
-  <div id="cropperModal">
-    <div class="cropper-card">
+  <div id="cropperModal" onclick="if(event.target===this)closeCropper()">
+    <div class="cropper-card" role="dialog" aria-modal="true" aria-label="Adjust Receipt">
       <div class="cropper-header">
         <h3>Adjust Receipt</h3>
         <button type="button" class="cropper-close" id="cropCancelTop" aria-label="Close">
@@ -2351,7 +2317,7 @@
       </div>
       <div class="cropper-container-wrapper">
         <div style="width: 100%; height: 100%;">
-          <img id="cropperImage" src="" style="display:block; max-width: 100%;">
+          <img id="cropperImage" alt="Receipt preview" style="display:block; max-width: 100%;">
         </div>
       </div>
       <div class="cropper-footer">
@@ -3195,8 +3161,8 @@
       function commit() {
         theme = t;
         document.documentElement.setAttribute('data-theme', t);
-        const label = t === 'dark' ? 'Dark' : 'Light';
-        document.querySelectorAll('.thlbl').forEach(el => el.textContent = label);
+        const toggleBtn = document.getElementById('thtog_desktop');
+        if (toggleBtn) toggleBtn.setAttribute('aria-checked', t === 'light' ? 'true' : 'false');
         localStorage.setItem('flux_theme', t);
         renderTrend();
       }
@@ -3225,7 +3191,7 @@
     });
 
     function updStatsDt() { if (statsMode === 'custom') { activeCatFilter = null; catTxVisibleCount = CAT_TX_PAGE_SIZE; renderStats(); if (window.innerWidth > 520) { renderTrend(); renderCats(); renderSplit(); } } }
-    function clearStatsDt() { document.getElementById('statsFrom').value = ''; document.getElementById('statsTo').value = ''; if (document.getElementById('statsFrom_ys')) { document.getElementById('statsFrom_ys').value = ''; document.getElementById('statsTo_ys').value = ''; } updStatsDt(); }
+    function clearStatsDt() { document.getElementById('statsFrom').value = ''; document.getElementById('statsTo').value = ''; updStatsDt(); }
 
     function setStatsMode(m) {
       statsMode = m;
@@ -3335,6 +3301,9 @@
         if (!document.getElementById('txCOptions').classList.contains('open')) toggleCustomSelect();
         const firstOpt = document.querySelector('#txCOptions .custom-sel-option');
         if (firstOpt) firstOpt.focus();
+      } else if (e.key === 'Escape') {
+        document.getElementById('txCOptions')?.classList.remove('open');
+        document.getElementById('txCTrigger')?.setAttribute('aria-expanded', 'false');
       }
     }
     function handleOptionKey(e, val) {
@@ -3577,13 +3546,15 @@
           const rFile = document.getElementById('receiptAddFile');
           const rLabel = document.getElementById('receiptAddLabel');
           const rDrop = document.getElementById('receiptAddDrop');
-          const rProgWrap = document.getElementById('receiptAddProgWrap');
+          const rProgWrap = document.getElementById('receiptAddProgContainer');
           const rProgLabel = document.getElementById('receiptAddProgLabel');
+          const rProgPct = document.getElementById('receiptAddProgPct');
           if (rFile) rFile.value = '';
           if (rLabel) rLabel.textContent = 'Click or drag to attach receipt';
           if (rDrop) rDrop.classList.remove('has-file');
           if (rProgWrap) rProgWrap.style.display = 'none';
-          if (rProgLabel) rProgLabel.style.display = 'none';
+          if (rProgLabel) rProgLabel.textContent = 'Uploading...';
+          if (rProgPct) rProgPct.textContent = '0%';
           const rBar = document.getElementById('receiptAddProgBar');
           if (rBar) rBar.style.width = '0%';
 
@@ -3708,6 +3679,8 @@
       document.getElementById('cropperModal').classList.remove('vis');
       if (_cropperInput) _cropperInput.value = '';
       if (_cropper) { _cropper.destroy(); _cropper = null; }
+      const img = document.getElementById('cropperImage');
+      if (img) img.removeAttribute('src');
     }
 
     document.getElementById('cropCancel').addEventListener('click', closeCropper);
@@ -3776,6 +3749,8 @@
           if (drop) drop.classList.add('has-file');
           document.getElementById('cropperModal').classList.remove('vis');
           c.destroy(); _cropper = null;
+          const cropImg = document.getElementById('cropperImage');
+          if (cropImg) cropImg.removeAttribute('src');
         }, 'image/jpeg', 0.85);
       } catch (err) {
         showToast("Crop Save Error: " + err.message, "er");
@@ -4039,7 +4014,14 @@
       _rvReceipts = []; _rvIndex = 0;
     }
 
-    function escAttr(s) { return String(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+    function escAttr(s) {
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
 
     function askDelTx(id) {
       const tx = txs.find(t => t.id === id);
@@ -5078,11 +5060,12 @@
       }
       const btnText = w.querySelector('.cs-val');
       if (btnText) {
+        const safeText = esc(text);
         if (id === 'cs-eCat' || id === 'cs-recCat') {
           const displayIcon = iconHtml || (typeof CICO !== 'undefined' ? CICO[val] : '✦');
-          btnText.innerHTML = `<span class="bg ct" data-cat="${val}" style="margin:0;font-size:12px;padding:4px 10px;display:inline-flex;align-items:center;line-height:1;box-shadow:none;">${displayIcon} <span style="margin-left:4px;">${text}</span></span>`;
+          btnText.innerHTML = `<span class="bg ct" data-cat="${escAttr(val)}" style="margin:0;font-size:12px;padding:4px 10px;display:inline-flex;align-items:center;line-height:1;box-shadow:none;">${displayIcon} <span style="margin-left:4px;">${safeText}</span></span>`;
         } else {
-          btnText.innerHTML = (iconHtml ? `<span class="cs-opt-ico">${iconHtml}</span> ` : '') + text;
+          btnText.innerHTML = (iconHtml ? `<span class="cs-opt-ico">${iconHtml}</span> ` : '') + safeText;
         }
       }
       w.classList.remove('open');
@@ -5184,7 +5167,7 @@
       if (tx.eventId && events[tx.eventId]) {
         const evColor = getLegibleColor(events[tx.eventId].color);
         const evIconHtml = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${evColor};"></span>`;
-        selCS('cs-eEvent', tx.eventId, esc(events[tx.eventId].name), evIconHtml);
+        selCS('cs-eEvent', tx.eventId, events[tx.eventId].name, evIconHtml);
       } else {
         selCS('cs-eEvent', '', '— No Event —');
       }
@@ -5229,6 +5212,8 @@
       if (eFileLabel) eFileLabel.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:4px"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg> Click or drag to attach receipt';
       if (eDrop) eDrop.classList.remove('has-file');
 
+      const editSaveBtn = document.querySelector('#editMod .btn.pr');
+      if (editSaveBtn) editSaveBtn.disabled = false;
       document.getElementById('editMod').classList.add('op');
     }
 
@@ -5244,6 +5229,9 @@
       if (eDrop) eDrop.classList.remove('has-file');
       const progC = document.getElementById('eReceiptProgContainer');
       if (progC) progC.style.display = 'none';
+      const editSaveBtn = document.querySelector('#editMod .btn.pr');
+      if (editSaveBtn) editSaveBtn.disabled = false;
+      window._editSnapshot = null;
       editingTxId = null;
     }
 
@@ -5435,6 +5423,7 @@
     // Global Escape key handler for all modals
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
+      if (document.getElementById('cropperModal')?.classList.contains('vis')) { closeCropper(); return; }
       if (document.getElementById('receiptViewerMod')?.classList.contains('op')) { closeReceiptViewer(); return; }
       if (document.getElementById('confirmMod').classList.contains('op')) { closeConfirm(); return; }
       if (document.getElementById('debtPaymentModal')?.classList.contains('op')) { closePaymentModal(); return; }
@@ -5444,6 +5433,16 @@
       if (dpvMenu && dpvMenu.style.display === 'block') { if (typeof closePersonMenu === 'function') closePersonMenu(); return; }
       const debtLogMenu = document.getElementById('debtLogFilterMenu');
       if (debtLogMenu && debtLogMenu.classList.contains('show')) { debtLogMenu.classList.remove('show'); return; }
+      const logMenu = document.getElementById('logFilterMenu');
+      if (logMenu && logMenu.classList.contains('show')) { logMenu.classList.remove('show'); return; }
+      const openCS = document.querySelector('.cs-wrap.open');
+      if (openCS) { openCS.classList.remove('open'); return; }
+      const txOpts = document.getElementById('txCOptions');
+      if (txOpts && txOpts.classList.contains('open')) {
+        txOpts.classList.remove('open');
+        document.getElementById('txCTrigger')?.setAttribute('aria-expanded', 'false');
+        return;
+      }
       if (document.getElementById('eventMod').classList.contains('op')) { closeEventMod(); return; }
       if (document.getElementById('editMod').classList.contains('op')) { closeEditMod(); return; }
       if (document.getElementById('impMod').classList.contains('op')) { closeMod(); return; }
@@ -5454,11 +5453,23 @@
     // Focus trap for open modals - keeps Tab/Shift+Tab inside the active modal
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Tab') return;
-      const modals = ['confirmMod', 'debtPaymentModal', 'debtLendModal', 'debtPersonModal', 'eventMod', 'editMod', 'impMod', 'recurringMod', 'reportMod'];
+      const modals = [
+        ['cropperModal', 'vis'],
+        ['receiptViewerMod', 'op'],
+        ['confirmMod', 'op'],
+        ['debtPaymentModal', 'op'],
+        ['debtLendModal', 'op'],
+        ['debtPersonModal', 'op'],
+        ['eventMod', 'op'],
+        ['editMod', 'op'],
+        ['impMod', 'op'],
+        ['recurringMod', 'op'],
+        ['reportMod', 'op']
+      ];
       let activeModal = null;
-      for (const id of modals) {
+      for (const [id, openCls] of modals) {
         const el = document.getElementById(id);
-        if (el && el.classList.contains('op')) { activeModal = el; break; }
+        if (el && el.classList.contains(openCls)) { activeModal = el; break; }
       }
       if (!activeModal) return;
       // Filter to enabled, visible focusable controls only
@@ -7609,7 +7620,7 @@
     <!-- progress bar redesign -->
     <div class="mbw">
       <div class="mbb${isCur ? ' tp' : ''}${isRedPacing ? ' r-stripe' : ''}${isExtreme ? ' extreme' : ''}" style="width:${baseWidth}%; background:${isExtreme ? 'transparent' : barColor}"></div>
-      ${overfillWidth > 0 && !isExtreme ? `<div class="mbb-overfill${isCur ? ' tp' : ''}" style="left:${baseWidth}%; width:${overfillWidth}%; background:${barColor}"></div>` : ''}
+      ${overfillWidth > 0 && !isExtreme ? `<div class="mbb-overfill${isCur ? ' tp' : ''}" style="left:0; width:${Math.min(100, overfillWidth)}%; background:${barColor}"></div>` : ''}
     </div>
     <div class="mpr" title="Deviation: ${dev > 0 ? '+' : ''}${Math.round(dev)}%">
       ${isExtreme ? `<span class="extreme-warn">⚠️ EXTREME</span> &bull; ` : ''}
@@ -8394,19 +8405,23 @@
       const evts = Object.values(events);
       evts.sort((a, b) => (b.start || '').localeCompare(a.start || ''));
 
-      // For custom selects (cs-wrap structure)
-      let html = `<button type="button" class="cs-opt" data-val="" onclick="selCS('cs-txEvent', '', '— No Event —')">— No Event —</button>`;
-      html += evts.map(e => {
-        const c = getLegibleColor(e.color);
-        const icon = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c};"></span>`;
-        const iconEsc = icon.replace(/"/g, '&quot;');
-        const safeName = esc(e.name).replace(/'/g, "\\'");
-        return `<button type="button" class="cs-opt" data-val="${e.id}" onclick="selCS('cs-txEvent', '${e.id}', '${safeName}', '${iconEsc}')">${icon} <span>${esc(e.name)}</span></button>`;
-      }).join('');
+      const buildEventMenuHtml = (csId) => {
+        let out = `<button type="button" class="cs-opt" data-val="" onclick="selCS('${csId}', '', '— No Event —')">— No Event —</button>`;
+        out += evts.map(e => {
+          const c = getLegibleColor(e.color);
+          const icon = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c};"></span>`;
+          const eidJson = escAttr(JSON.stringify(e.id));
+          const enameJson = escAttr(JSON.stringify(e.name));
+          const iconJson = escAttr(JSON.stringify(icon));
+          return `<button type="button" class="cs-opt" data-val="${escAttr(e.id)}" onclick="selCS('${csId}', ${eidJson}, ${enameJson}, ${iconJson})">${icon} <span>${esc(e.name)}</span></button>`;
+        }).join('');
+        return out;
+      };
 
+      // For custom selects (cs-wrap structure)
       const csTxEventMenu = document.getElementById('cs-txEvent-menu');
       if (csTxEventMenu) {
-        csTxEventMenu.innerHTML = html;
+        csTxEventMenu.innerHTML = buildEventMenuHtml('cs-txEvent');
         const hiddenTx = document.getElementById('txEvent');
         if (hiddenTx && hiddenTx.value && !events[hiddenTx.value]) {
           selCS('cs-txEvent', '', '— No Event —');
@@ -8415,15 +8430,7 @@
 
       const csEEventMenu = document.getElementById('cs-eEvent-menu');
       if (csEEventMenu) {
-        let htmlEdit = `<button type="button" class="cs-opt" data-val="" onclick="selCS('cs-eEvent', '', '— No Event —')">— No Event —</button>`;
-        htmlEdit += evts.map(e => {
-          const c = getLegibleColor(e.color);
-          const icon = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c};"></span>`;
-          const iconEsc = icon.replace(/"/g, '&quot;');
-          const safeName = esc(e.name).replace(/'/g, "\\'");
-          return `<button type="button" class="cs-opt" data-val="${e.id}" onclick="selCS('cs-eEvent', '${e.id}', '${safeName}', '${iconEsc}')">${icon} <span>${esc(e.name)}</span></button>`;
-        }).join('');
-        csEEventMenu.innerHTML = htmlEdit;
+        csEEventMenu.innerHTML = buildEventMenuHtml('cs-eEvent');
         const hidden = document.getElementById('eEvent');
         if (hidden && hidden.value && !events[hidden.value]) {
           selCS('cs-eEvent', '', '— No Event —');
@@ -8559,8 +8566,11 @@
     function showCreateEvent() {
       if (!userId) { showToast('Please sign in first', 'er'); return; }
       editingEventId = null;
+      window._editEvtSnapshot = null;
       document.getElementById('eventModTitle').textContent = 'New Event';
-      document.getElementById('eventModSaveBtn').textContent = 'Create Event';
+      const evtSaveBtn = document.getElementById('eventModSaveBtn');
+      evtSaveBtn.textContent = 'Create Event';
+      evtSaveBtn.disabled = false;
       document.getElementById('evtName').value = '';
       document.getElementById('evtStart').value = '';
       document.getElementById('evtEnd').value = '';
@@ -8586,6 +8596,9 @@
 
     function closeEventMod() {
       document.getElementById('eventMod').classList.remove('op');
+      const evtSaveBtn = document.getElementById('eventModSaveBtn');
+      if (evtSaveBtn) evtSaveBtn.disabled = false;
+      window._editEvtSnapshot = null;
       editingEventId = null;
     }
 
@@ -10117,7 +10130,7 @@
       }).join('');
 
 
-      const stableHtml = newHtml.replace(/style="animation:[^"]*"/g, 'style=""');
+      const stableHtml = newHtml.replace(/style="animation-delay:[^"]*"/g, 'style=""');
 
       if (stableHtml === _recurringLastHtml) {
         openPanels.forEach(id => {
@@ -10372,7 +10385,12 @@
       currentRecFreq = 'monthly';
       currentRecMode = 'online';
       document.getElementById('recurringModTitle').textContent = 'New Subscription';
-      document.getElementById('recurringModSaveBtn').textContent = 'Create Subscription';
+      editingRecurringId = null;
+      window._editRecSnapshot = null;
+      document.getElementById('recurringModTitle').textContent = 'New Subscription';
+      const recSaveBtn = document.getElementById('recurringModSaveBtn');
+      recSaveBtn.textContent = 'Create Subscription';
+      recSaveBtn.disabled = false;
       document.getElementById('recName').value = '';
       document.getElementById('recAmount').value = '';
       document.getElementById('recNextDue').value = getTodayStr();
@@ -10422,6 +10440,10 @@
 
     function closeRecurringMod() {
       document.getElementById('recurringMod').classList.remove('op');
+      const recSaveBtn = document.getElementById('recurringModSaveBtn');
+      if (recSaveBtn) recSaveBtn.disabled = false;
+      window._editRecSnapshot = null;
+      editingRecurringId = null;
     }
 
     function setRecType(type) {
@@ -10448,7 +10470,10 @@
       currentRecAutoLog = !!val;
       const toggle = document.getElementById('recAutoLogToggle');
       const sub = document.getElementById('recAutoLogSub');
-      if (toggle) toggle.classList.toggle('on', currentRecAutoLog);
+      if (toggle) {
+        toggle.classList.toggle('on', currentRecAutoLog);
+        toggle.setAttribute('aria-checked', currentRecAutoLog ? 'true' : 'false');
+      }
       if (sub) sub.textContent = currentRecAutoLog
         ? 'Transaction is created automatically'
         : 'Waits for your manual \u2018Paid\u2019 confirmation';
@@ -10830,7 +10855,7 @@
           linked.forEach(t => { delete t.subId; });
         } catch (e) {
           console.error('Failed to detach transactions before permanent delete:', e);
-          showToast('Failed to detach transactions. Sub stays archived — try again later.', 'err');
+          showToast('Failed to detach transactions. Sub stays archived — try again later.', 'er');
           return; // Abort — do NOT delete the recurring doc with dangling subId refs
         }
       }
@@ -10914,7 +10939,7 @@
       document.getElementById('rptTo').value = getTodayStr();
 
       const evtOpts = ['<option value="">-- Select Event --</option>'];
-      Object.values(events).forEach(e => evtOpts.push(`<option value="${e.id}">${e.name}</option>`));
+      Object.values(events).forEach(e => evtOpts.push(`<option value="${escAttr(e.id)}">${esc(e.name)}</option>`));
       document.getElementById('rptEvent').innerHTML = evtOpts.join('');
 
       setReportPeriod(reportPeriodMode || 'month');
@@ -13582,7 +13607,7 @@
       const el = document.createElement('div');
       el.id = 'notifNudge';
       el.style.cssText = 'display:flex;align-items:center;gap:8px;background:color-mix(in srgb,var(--ac) 8%,var(--sf));border:1px solid color-mix(in srgb,var(--ac) 20%,transparent);border-radius:var(--r);padding:8px 14px;margin-bottom:12px;font-size:11px;color:var(--mu);cursor:pointer;';
-      el.innerHTML = '\ud83d\udd14 <span>Enable bill reminders for upcoming subscriptions</span> <button style="margin-left:auto;background:var(--ac);color:#fff;border:none;border-radius:6px;padding:3px 10px;font-size:10px;cursor:pointer;font-weight:700;">Enable</button> <button style="background:none;border:none;color:var(--mu);cursor:pointer;font-size:14px;line-height:1;" title="Dismiss">\u00d7</button>';
+      el.innerHTML = '\ud83d\udd14 <span>Enable bill reminders for upcoming subscriptions</span> <button type="button" class="notif-enable-btn">Enable</button> <button type="button" aria-label="Dismiss" style="background:none;border:none;color:var(--mu);cursor:pointer;font-size:14px;line-height:1;" title="Dismiss">\u00d7</button>';
       el.querySelector('button').addEventListener('click', () => {
         Notification.requestPermission().then(p => {
           _billReminderEnabled = p === 'granted';
@@ -14258,7 +14283,6 @@
     let debtActivityLogs = [];
     let _currentDebtPersonId = null;
     let _debtFilter = 'all';
-    let _debtRole = 'borrower';
     let _payMode = 'upi';
     let _lendTxType = 'give';
     let _lendMode = 'upi';
@@ -15155,6 +15179,7 @@
             || (id === 'IOwe' && f === 'iowe')
             || (id === 'Settled' && f === 'settled');
           el.classList.toggle('dv-pill-act', match);
+          el.setAttribute('aria-pressed', match ? 'true' : 'false');
         }
       });
       renderDebtDashboard();
@@ -15526,10 +15551,6 @@
       closeDebtModal('debtPersonModal');
     }
 
-    function setDebtRole(r) {
-      _debtRole = r;
-    }
-
     async function saveDebtPerson() {
       if (_savingDebtPerson) return;
       clearDebtFieldError('debtPersonName', 'debtPersonNameErr');
@@ -15778,8 +15799,14 @@
     function _applyDebtModeButtons(upiId, cashId, mode) {
       const u = document.getElementById(upiId);
       const c = document.getElementById(cashId);
-      if (u) u.classList.toggle('dv-role-act', mode === 'upi');
-      if (c) c.classList.toggle('dv-role-act', mode === 'cash');
+      if (u) {
+        u.classList.toggle('dv-role-act', mode === 'upi');
+        u.setAttribute('aria-pressed', mode === 'upi' ? 'true' : 'false');
+      }
+      if (c) {
+        c.classList.toggle('dv-role-act', mode === 'cash');
+        c.setAttribute('aria-pressed', mode === 'cash' ? 'true' : 'false');
+      }
     }
 
     function dvFormatDebtMode(mode) {
@@ -16013,8 +16040,14 @@
       _lendTxType = t;
       const g = document.getElementById('lendTypeGive');
       const k = document.getElementById('lendTypeTake');
-      if (g) g.classList.toggle('dv-role-act', t === 'give');
-      if (k) k.classList.toggle('dv-role-act', t === 'take');
+      if (g) {
+        g.classList.toggle('dv-role-act', t === 'give');
+        g.setAttribute('aria-pressed', t === 'give' ? 'true' : 'false');
+      }
+      if (k) {
+        k.classList.toggle('dv-role-act', t === 'take');
+        k.setAttribute('aria-pressed', t === 'take' ? 'true' : 'false');
+      }
     }
 
     function setLendMode(m) {
@@ -16037,8 +16070,10 @@
       document.getElementById('lendDueDate').value = p.dueDate || '';
       document.getElementById('lendNote').value = rec ? (rec.note || '') : '';
 
+      const dateRow = document.getElementById('lendDateRow');
       const dueWrap = document.getElementById('lendDueDateWrap');
       if (dueWrap) dueWrap.style.display = rec ? 'none' : 'block';
+      if (dateRow) dateRow.classList.toggle('is-single', Boolean(rec));
 
       const txType = rec
         ? (rec.type === 'borrow_more' ? 'take' : 'give')
@@ -16831,7 +16866,6 @@
     window.deleteDebtPerson = deleteDebtPerson;
     window.openDebtPersonModal = openDebtPersonModal;
     window.closeDebtPersonModal = closeDebtPersonModal;
-    window.setDebtRole = setDebtRole;
     window.setLendTxType = setLendTxType;
     window.setLendMode = setLendMode;
     window.saveDebtPerson = saveDebtPerson;

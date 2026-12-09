@@ -233,7 +233,7 @@
     }
 
     /* Light mode: toggle thumb shadow */
-    [data-theme="light"] .thtog::after {
+    [data-theme="light"] #thtog_desktop::after {
       box-shadow: 0 2px 8px hsla(38, 92%, 38%, 0.35);
     }
 
@@ -245,6 +245,7 @@
       width: 100%;
       max-width: 100vw;
       overflow-x: hidden;
+      overflow-x: clip;
     }
 
     *,
@@ -487,7 +488,7 @@
       box-shadow: 0 2px 8px rgba(200, 169, 110, 0.3)
     }
 
-    [data-theme="light"] .thtog::after {
+    [data-theme="light"] #thtog_desktop::after {
       transform: translateX(22px)
     }
 
@@ -2566,7 +2567,7 @@
     }
 
     .tst .undo-btn:hover {
-      background: rgba(255, 255, 255, .12)
+      background: color-mix(in srgb, currentColor 14%, transparent)
     }
 
     /* Summary custom date range */
@@ -3776,7 +3777,7 @@
       right: auto;
       min-width: 180px;
       max-height: 220px;
-      z-index: 9999;
+      z-index: 900;
       transform-origin: top left;
     }
     .insight-evt-cs.open .cs-menu {
@@ -4539,6 +4540,8 @@
 
     .bg.ct[data-cat="health"] {
       background: linear-gradient(135deg, #4facfe, #00f2fe);
+      color: #0d0f14;
+      text-shadow: none;
     }
 
     .bg.ct[data-cat="shopping"] {
@@ -4559,6 +4562,8 @@
 
     .bg.ct[data-cat="salary"] {
       background: linear-gradient(135deg, #5EE7DF, #B490CA);
+      color: #0d0f14;
+      text-shadow: none;
     }
 
     .bg.ct[data-cat="freelance"] {
@@ -5687,13 +5692,13 @@
     }
 
     .report-period-tabs {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      display: flex;
       gap: 6px;
       margin-bottom: 16px;
     }
 
     .rpt-tab {
+      flex: 1;
       padding: 9px;
       border-radius: var(--rs);
       border: 1px solid var(--bd);
@@ -6434,7 +6439,7 @@
       background: var(--sf);
       border: 1px solid var(--bd);
       border-radius: var(--r);
-      overflow: hidden;
+      overflow: visible;
       min-width: 0;
       display: flex;
       flex-direction: column;
@@ -6683,24 +6688,24 @@
     .log-pill-receipt svg { color: var(--rc); flex-shrink: 0; }
     .log-pill-online  { color: var(--on); background: var(--ob); border-color: color-mix(in srgb, var(--on) 30%, transparent); }
     .log-pill-offline { color: var(--of); background: var(--fb); border-color: color-mix(in srgb, var(--of) 30%, transparent); }
-    .log-pill-sub     { color: #a78bfa; background: color-mix(in srgb, #a78bfa 10%, transparent); border-color: color-mix(in srgb, #a78bfa 25%, transparent); }
+    .log-pill-sub     { color: var(--sub); background: color-mix(in srgb, var(--sub) 10%, transparent); border-color: color-mix(in srgb, var(--sub) 25%, transparent); }
     .log-pill-evt     { color: var(--ac); background: color-mix(in srgb, var(--ac) 8%, transparent); border-color: color-mix(in srgb, var(--ac) 20%, transparent); }
     .log-pill-manual  { color: var(--mu); background: color-mix(in srgb, var(--mu) 8%, transparent); border-color: color-mix(in srgb, var(--mu) 20%, transparent); letter-spacing: 0.5px; }
     /* Category pills — gradient backgrounds matching new-tx category card buttons */
     .log-pill[class*="log-pill-cat-"] { color: #fff; border: none; padding: 2px 9px; }
     .log-pill-cat-food          { background: linear-gradient(135deg, #FF7E5F, #FEB47B); }
     .log-pill-cat-transport     { background: linear-gradient(135deg, #654ea3, #eaafc8); }
-    .log-pill-cat-housing       { background: linear-gradient(135deg, #43e97b, #38f9d7); color: #0d0f14; }
+    .log-pill.log-pill-cat-housing       { background: linear-gradient(135deg, #43e97b, #38f9d7); color: #0d0f14; }
     .log-pill-cat-entertainment { background: linear-gradient(135deg, #f83600, #f9d423); }
-    .log-pill-cat-health        { background: linear-gradient(135deg, #4facfe, #00f2fe); color: #0d0f14; }
+    .log-pill.log-pill-cat-health        { background: linear-gradient(135deg, #4facfe, #00f2fe); color: #0d0f14; }
     .log-pill-cat-shopping      { background: linear-gradient(135deg, #ff0844, #ffb199); }
-    .log-pill-cat-utilities     { background: linear-gradient(135deg, #f6d365, #fda085); color: #0d0f14; }
-    .log-pill-cat-occasions     { background: linear-gradient(135deg, #d4fc79, #96e6a1); color: #0d0f14; }
-    .log-pill-cat-salary        { background: linear-gradient(135deg, #5EE7DF, #B490CA); color: #0d0f14; }
+    .log-pill.log-pill-cat-utilities     { background: linear-gradient(135deg, #f6d365, #fda085); color: #0d0f14; }
+    .log-pill.log-pill-cat-occasions     { background: linear-gradient(135deg, #d4fc79, #96e6a1); color: #0d0f14; }
+    .log-pill.log-pill-cat-salary        { background: linear-gradient(135deg, #5EE7DF, #B490CA); color: #0d0f14; }
     .log-pill-cat-freelance     { background: linear-gradient(135deg, #30cfd0, #330867); }
     .log-pill-cat-investment    { background: linear-gradient(135deg, #b224ef, #7579ff); }
-    .log-pill-cat-stationery    { background: linear-gradient(135deg, #FFE000, #799F0C); color: #0d0f14; }
-    .log-pill-cat-other         { background: linear-gradient(135deg, #89f7fe, #66a6ff); color: #0d0f14; }
+    .log-pill.log-pill-cat-stationery    { background: linear-gradient(135deg, #FFE000, #799F0C); color: #0d0f14; }
+    .log-pill.log-pill-cat-other         { background: linear-gradient(135deg, #89f7fe, #66a6ff); color: #0d0f14; }
 
     /* ── legacy compat ── */
     .log-item-icon-wrap { display: none; }
@@ -6968,6 +6973,9 @@
       flex: 1;
       transition: color 0.25s cubic-bezier(0.16,1,0.3,1);
       position: relative;
+      overflow: visible;
+      -webkit-mask-image: none;
+      mask-image: none;
     }
 
     .mob-nav-item.act {
@@ -7295,7 +7303,7 @@
       border: 1.5px solid var(--bd);
       border-radius: var(--r);
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0,0,0,0.12);
-      z-index: 9999;
+      z-index: 900;
       max-height: 220px;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
@@ -7415,7 +7423,9 @@
       transition: transform 0.18s var(--ease-spring), border-color 0.18s, box-shadow 0.18s, opacity 0.18s;
       flex-shrink: 0;
       position: relative;
-      outline: none;
+      overflow: visible;
+      -webkit-mask-image: none;
+      mask-image: none;
     }
     .evt-color-swatch::after {
       content: '';
@@ -9593,7 +9603,7 @@
       /* Cropper Modal */
       #cropperModal {
         display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85);
-        z-index: 100001; align-items: center; justify-content: center; backdrop-filter: blur(8px);
+        z-index: 4500; align-items: center; justify-content: center; backdrop-filter: blur(8px);
         touch-action: none;
         padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom)) 16px;
         box-sizing: border-box;
@@ -9641,7 +9651,7 @@
       .cropper-btn-cancel { background: var(--s2); color: var(--tx); border: 1px solid var(--bd); }
       .cropper-btn-cancel:hover { background: var(--s3); }
       .cropper-btn-save { background: var(--ac); color: #000; }
-      .cropper-btn-save:hover { opacity: 0.9; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(186,220,88,0.3); }
+      .cropper-btn-save:hover { opacity: 0.9; transform: translateY(-1px); box-shadow: 0 4px 12px color-mix(in srgb, var(--ac) 35%, transparent); }
 
       /* Custom Select Component (CS) for Modals */
       .cs-wrap { position: relative; width: 100%; }
@@ -11023,6 +11033,9 @@ select:focus {
   cursor: pointer;
   transition: background 0.2s, border-color 0.2s, transform 0.15s, box-shadow 0.2s;
   flex-shrink: 0;
+  overflow: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
 .debt-menu-trigger:hover {
@@ -11839,6 +11852,7 @@ body.in-debts .debt-menu-trigger {
   font-weight: 600;
   color: var(--tx);
   font-family: 'DM Sans', system-ui, sans-serif;
+  overflow-wrap: anywhere;
 }
 
 .dv-tl-note {
@@ -11864,11 +11878,16 @@ body.in-debts .debt-menu-trigger {
 }
 
 .dpv-topbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
   padding: 6px 0 18px;
   position: relative;
+}
+
+.dpv-topbar .dpv-back-btn {
+  justify-self: start;
 }
 
 .dpv-topbar-title {
@@ -11877,10 +11896,12 @@ body.in-debts .debt-menu-trigger {
   letter-spacing: 1.8px;
   color: var(--mu);
   font-family: 'DM Mono', monospace;
+  text-align: center;
 }
 
 .dpv-menu-wrap {
   position: relative;
+  justify-self: end;
 }
 
 .dpv-menu-btn {
@@ -11989,6 +12010,7 @@ body.in-debts .debt-menu-trigger {
   font-weight: 700;
   color: var(--tx);
   line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
 .dpv-meta-row {
@@ -12017,6 +12039,9 @@ body.in-debts .debt-menu-trigger {
   font-family: 'DM Mono', monospace;
   font-size: 10.5px;
   cursor: pointer;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
   transition: border-color 0.16s, background 0.16s;
 }
 
@@ -12036,6 +12061,7 @@ body.in-debts .debt-menu-trigger {
   font-size: 12px;
   color: var(--mu);
   margin-top: 6px;
+  overflow-wrap: anywhere;
 }
 
 .dpv-balance-card {
@@ -12459,6 +12485,10 @@ body.in-debts .debt-menu-trigger {
   gap: 10px;
 }
 
+.dv-input-row.is-single {
+  grid-template-columns: 1fr;
+}
+
 @media (max-width: 440px) {
   .dv-input-row {
     grid-template-columns: 1fr;
@@ -12823,4 +12853,57 @@ body.in-debts #sideAddBtn {
   .dv-log-btn-txt { display: none; }
   .dv-log-btn { width: 38px; height: 38px; padding: 0; }
   .dv-log-title { font-size: 18px; }
+}
+
+/* ── Shared Modal Field Helpers & Keyboard Focus Rings ── */
+.mod-field-label {
+  display: block;
+  margin-bottom: 6px;
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--mu);
+}
+
+.mod-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+@media (max-width: 440px) {
+  .mod-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+button:focus-visible,
+[role="button"]:focus-visible,
+a:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+
+button:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ac);
+}
+
+.notif-enable-btn {
+  margin-left: auto;
+  background: var(--ac);
+  color: #0d0f14;
+  border: none;
+  border-radius: 6px;
+  padding: 3px 10px;
+  font-size: 10px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+[data-theme="light"] .notif-enable-btn {
+  color: #ffffff;
 }
