@@ -37,7 +37,7 @@
     integrity="sha384-fCAW/rDWORTbQXSiB7mOg0QtQ5c+r0f544y6XoKjuVva0nMBlCpNUjiFeG5iMdS3"
     crossorigin="anonymous"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/vfs_fonts.min.js" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="./style.css?v=6">
+  <link rel="stylesheet" href="./style.css?v=7">
   <script src="https://unpkg.com/twemoji@14.0.2/dist/twemoji.min.js" crossorigin="anonymous"></script>
 </head>
 
@@ -554,6 +554,7 @@
               <button class="ft dt-flt" onclick="setDt('year', this)">This Year</button>
               <button class="ft dt-flt" onclick="setDt('all', this)">All</button>
               <button class="ft dt-flt" onclick="setDt('custom', this)">Custom</button>
+              <button class="ft dt-flt" id="txDtDateBtn" onclick="setDt('date', this)" title="Filter by a single date">Date</button>
             </div>
             <div id="customDtWrap">
               <div class="cdt-field">
@@ -565,6 +566,13 @@
                 <input type="date" id="cDtTo" onchange="updCustomDt()" class="cdt-input">
               </div>
               <button class="btn cdt-clear-btn" onclick="clearCustomDt()">Clear</button>
+            </div>
+            <div id="singleDtWrap">
+              <div class="cdt-field">
+                <label class="cdt-label" for="cDtSingle">Select Date</label>
+                <input type="date" id="cDtSingle" onchange="updSingleDt()" class="cdt-input">
+              </div>
+              <button class="btn cdt-clear-btn" onclick="clearSingleDt()">Clear</button>
             </div>
             <div class="fltr-scroll fltr-sections">
               <div class="fltr-row">
@@ -3339,13 +3347,19 @@
       cDtFilt = filterVal;
       txVisibleCount = (filterVal === 'today') ? TX_TODAY_SIZE : TX_PAGE_SIZE;
       document.querySelectorAll('.ft.dt-flt').forEach(b => b.classList.remove('act'));
-      btn.classList.add('act');
+      if (btn) btn.classList.add('act');
 
       const wrap = document.getElementById('customDtWrap');
-      if (filterVal === 'custom') {
-        wrap.style.display = 'flex';
-      } else {
-        wrap.style.display = 'none';
+      if (wrap) wrap.style.display = (filterVal === 'custom' && cModeFilt !== 'event') ? 'flex' : 'none';
+
+      const singleWrap = document.getElementById('singleDtWrap');
+      if (singleWrap) {
+        const showSingle = (filterVal === 'date' && cModeFilt !== 'event');
+        singleWrap.style.display = showSingle ? 'flex' : 'none';
+        if (showSingle) {
+          const singleInp = document.getElementById('cDtSingle');
+          if (singleInp && !singleInp.value) singleInp.focus();
+        }
       }
 
       renderTxList();
@@ -3353,6 +3367,7 @@
 
     function updCustomDt() {
       if (cDtFilt === 'custom') {
+        txVisibleCount = TX_PAGE_SIZE;
         renderTxList();
       }
     }
@@ -3361,6 +3376,19 @@
       document.getElementById('cDtFrom').value = '';
       document.getElementById('cDtTo').value = '';
       updCustomDt();
+    }
+
+    function updSingleDt() {
+      if (cDtFilt === 'date') {
+        txVisibleCount = TX_PAGE_SIZE;
+        renderTxList();
+      }
+    }
+
+    function clearSingleDt() {
+      const inp = document.getElementById('cDtSingle');
+      if (inp) inp.value = '';
+      updSingleDt();
     }
 
     function setF(filterVal, btn) {
@@ -3385,12 +3413,15 @@
       if (catAreaWrap) catAreaWrap.classList.toggle('tx-event-expand', filterVal === 'event');
       const dtBtns = document.querySelectorAll('.ft.dt-flt');
       const customWrap = document.getElementById('customDtWrap');
+      const singleWrap = document.getElementById('singleDtWrap');
       if (filterVal === 'event') {
         dtBtns.forEach(b => { b.style.opacity = '0.35'; b.style.pointerEvents = 'none'; });
         if (customWrap) customWrap.style.display = 'none';
+        if (singleWrap) singleWrap.style.display = 'none';
       } else {
         dtBtns.forEach(b => { b.style.opacity = ''; b.style.pointerEvents = ''; });
         if (customWrap && cDtFilt === 'custom') customWrap.style.display = 'flex';
+        if (singleWrap && cDtFilt === 'date') singleWrap.style.display = 'flex';
       }
       renderTxList();
     }
@@ -4801,30 +4832,46 @@
       animateVal(document.getElementById('sDays'), aDays, v => Math.round(v).toString());
     }
 
+    function filterTxsByTxDateFilter(sourceList, todayISO) {
+      if (cDtFilt === 'today') {
+        return sourceList.filter(t => t.date === todayISO);
+      }
+      if (cDtFilt === 'month') {
+        const monthPrefix = todayISO.slice(0, 7);
+        return sourceList.filter(t => t.date.startsWith(monthPrefix));
+      }
+      if (cDtFilt === 'year') {
+        const yearPrefix = todayISO.slice(0, 4);
+        return sourceList.filter(t => t.date.startsWith(yearPrefix));
+      }
+      if (cDtFilt === 'custom') {
+        const fromDt = document.getElementById('cDtFrom').value;
+        const toDt = document.getElementById('cDtTo').value;
+        if (!fromDt && !toDt) return sourceList;
+        return sourceList.filter(t => (!fromDt || t.date >= fromDt) && (!toDt || t.date <= toDt));
+      }
+      if (cDtFilt === 'date') {
+        const singleDt = ((document.getElementById('cDtSingle') || {}).value || '').trim();
+        return singleDt ? sourceList.filter(t => t.date === singleDt) : [];
+      }
+      return sourceList;
+    }
+
+    function fmtSingleDateLabel(dateStr) {
+      if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '';
+      const d = new Date(dateStr + 'T00:00:00');
+      if (isNaN(d.getTime())) return dateStr;
+      return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    }
+
     function renderTxList() {
       const el = document.getElementById('txList');
       let list = txs;
 
       // Power the 'By Category' summary using ONLY the date filters
-      let catList = txs;
       const now = new Date();
       const todayISO = new Date(now.getTime() - (now.getTimezoneOffset() * 60000)).toISOString().slice(0, 10);
-      if (cDtFilt === 'today') {
-        catList = catList.filter(t => t.date === todayISO);
-      } else if (cDtFilt === 'month') {
-        const monthPrefix = todayISO.slice(0, 7);
-        catList = catList.filter(t => t.date.startsWith(monthPrefix));
-      } else if (cDtFilt === 'year') {
-        const yearPrefix = todayISO.slice(0, 4);
-        catList = catList.filter(t => t.date.startsWith(yearPrefix));
-      } else if (cDtFilt === 'custom') {
-        const fromDt = document.getElementById('cDtFrom').value;
-        const toDt = document.getElementById('cDtTo').value;
-        if (fromDt || toDt) {
-          if (fromDt) catList = catList.filter(t => t.date >= fromDt);
-          if (toDt) catList = catList.filter(t => t.date <= toDt);
-        }
-      }
+      const catList = filterTxsByTxDateFilter(txs, todayISO);
       lastCatList = catList;
       renderCats(catList);
 
@@ -4844,24 +4891,7 @@
           list = list.filter(t => !!t.eventId);
         }
       } else {
-        const now = new Date();
-        const todayISO = new Date(now.getTime() - (now.getTimezoneOffset() * 60000)).toISOString().slice(0, 10);
-        if (cDtFilt === 'today') {
-          list = list.filter(t => t.date === todayISO);
-        } else if (cDtFilt === 'month') {
-          const monthPrefix = todayISO.slice(0, 7);
-          list = list.filter(t => t.date.startsWith(monthPrefix));
-        } else if (cDtFilt === 'year') {
-          const yearPrefix = todayISO.slice(0, 4);
-          list = list.filter(t => t.date.startsWith(yearPrefix));
-        } else if (cDtFilt === 'custom') {
-          const fromDt = document.getElementById('cDtFrom').value;
-          const toDt = document.getElementById('cDtTo').value;
-          if (fromDt || toDt) {
-            if (fromDt) list = list.filter(t => t.date >= fromDt);
-            if (toDt) list = list.filter(t => t.date <= toDt);
-          }
-        }
+        list = filterTxsByTxDateFilter(list, todayISO);
       }
 
       // Type: All Types / Income / Expense
@@ -4895,7 +4925,19 @@
         else filtExpense += t.amount;
       });
 
+      const singleDt = (cDtFilt === 'date' && !filterByEvent) ? (((document.getElementById('cDtSingle') || {}).value || '').trim()) : '';
+
       if (!list.length) {
+        if (cDtFilt === 'date' && !filterByEvent) {
+          if (!singleDt) {
+            el.innerHTML = '<div class="empty-state"><div class="empty-icon">📅</div><div class="empty-title">Select a date</div><div class="empty-sub">Choose a single date above to view transactions and info for that day</div></div>';
+          } else {
+            const hasExtraFilters = cTyFilt !== 'all' || cModeFilt !== 'all' || Boolean(cTxSearch) || (cCatFilt && cCatFilt !== 'all');
+            const dtLabel = esc(fmtSingleDateLabel(singleDt));
+            el.innerHTML = `<div class="empty-state"><div class="empty-icon">📅</div><div class="empty-title">${hasExtraFilters ? 'No matching transactions on ' + dtLabel : 'No transactions on ' + dtLabel}</div><div class="empty-sub">${hasExtraFilters ? 'Try adjusting your filters or picking another date' : 'No activity recorded for this date'}</div></div>`;
+          }
+          return;
+        }
         el.innerHTML = '<div class="empty-state"><div class="empty-icon">🔍</div><div class="empty-title">No matching transactions</div><div class="empty-sub">Try adjusting your filters or search query</div></div>';
         return;
       }
@@ -4968,6 +5010,16 @@
         <div style="width:4px;height:28px;border-radius:2px;background:${sColor};flex-shrink:0;"></div>
         <span class="evt-header-title">${esc(activeEvent.name)}</span>
         <span class="evt-header-dates">${activeEvent.start || '?'} → ${activeEvent.end || '?'}${durStr}</span>
+      </div>`;
+        } else if (cDtFilt === 'date' && singleDt) {
+          evtHeader = `<div class="dt-header-wrap">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+          <line x1="16" y1="2" x2="16" y2="6"></line>
+          <line x1="8" y1="2" x2="8" y2="6"></line>
+          <line x1="3" y1="10" x2="21" y2="10"></line>
+        </svg>
+        <span class="dt-header-title">${esc(fmtSingleDateLabel(singleDt))}</span>
       </div>`;
         }
 
@@ -6507,18 +6559,19 @@
             resetTxFilters();
             // Peak spend day insight filters to expenses
             setTxType('expense');
-            const f = document.getElementById('cDtFrom'), t = document.getElementById('cDtTo');
-            if (f) f.value = param;
-            if (t) t.value = param;
-            const customBtn = Array.from(document.querySelectorAll('.ft.dt-flt')).find(function (b) {
-              return b.textContent.trim().toLowerCase() === 'custom';
+            const singleIn = document.getElementById('cDtSingle');
+            if (singleIn) singleIn.value = param;
+            const dateBtn = document.getElementById('txDtDateBtn') || Array.from(document.querySelectorAll('.ft.dt-flt')).find(function (b) {
+              return b.textContent.trim().toLowerCase() === 'date';
             });
-            if (customBtn && typeof setDt === 'function') {
-              setDt('custom', customBtn);
+            if (dateBtn && typeof setDt === 'function') {
+              setDt('date', dateBtn);
             } else {
-              cDtFilt = 'custom';
-              const dtWrap = document.getElementById('customDtWrap');
-              if (dtWrap) dtWrap.style.display = 'flex';
+              cDtFilt = 'date';
+              const customWrap = document.getElementById('customDtWrap');
+              if (customWrap) customWrap.style.display = 'none';
+              const singleWrap = document.getElementById('singleDtWrap');
+              if (singleWrap) singleWrap.style.display = 'flex';
               if (typeof renderTxList === 'function') renderTxList();
             }
             const txEl = document.getElementById('txPanel') || document.getElementById('txList');
@@ -13229,6 +13282,8 @@
     window.closeConfirm = closeConfirm;
     window.updCustomDt = updCustomDt;
     window.clearCustomDt = clearCustomDt;
+    window.updSingleDt = updSingleDt;
+    window.clearSingleDt = clearSingleDt;
     window.loadMoreTx = loadMoreTx;
     window.setTxSearch = setTxSearch;
     window.setLogSearch = function (val) { cLogSearch = val.toLowerCase(); renderLogs(); };

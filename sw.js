@@ -1,11 +1,11 @@
 // Flux Service Worker - Offline-first caching strategy
-// V61: Remove duplicate desktop header Debt Ledger trigger button
-const CACHE_NAME = 'flux-v61';
+// V62: Bump style.css cache for single-date transaction filter
+const CACHE_NAME = 'flux-v62';
 // Assets to pre-cache on install
 const PRE_CACHE = [
   './?v=44',
   './index.html?v=44',
-  './style.css?v=6',
+  './style.css?v=7',
   './manifest.json?v=7',
   './icon.svg?v=7',
   './icon-192.png?v=7',
@@ -29,7 +29,7 @@ self.addEventListener('install', (event) => {
         const fallback = [
           './',
           './index.html',
-          './style.css?v=6',
+          './style.css?v=7',
           './manifest.json?v=7',
           './icon.svg?v=7',
           './icon-192.png?v=7',
