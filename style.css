@@ -7770,6 +7770,12 @@
       height: 44px;
     }
 
+    @media (max-width: 520px) {
+      #singleDtWrap .cdt-clear-btn {
+        height: 50px;
+      }
+    }
+
     /* ── Event TX Filter wrapper ── */
     #eventTxFilterWrap {
       display: none;
