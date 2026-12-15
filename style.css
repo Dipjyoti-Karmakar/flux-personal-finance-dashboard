@@ -7755,6 +7755,7 @@
     }
 
     [data-theme="light"] .cdt-input {
+      background: #fff;
       color-scheme: light;
     }
 

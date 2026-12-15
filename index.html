@@ -554,7 +554,7 @@
               <button class="ft dt-flt" onclick="setDt('year', this)">This Year</button>
               <button class="ft dt-flt" onclick="setDt('all', this)">All</button>
               <button class="ft dt-flt" onclick="setDt('custom', this)">Custom</button>
-              <button class="ft dt-flt" id="txDtDateBtn" onclick="setDt('date', this)" title="Filter by a single date">Date</button>
+              <button type="button" class="ft dt-flt" id="txDtDateBtn" onclick="setDt('date', this)" title="Filter by a single date">Date</button>
             </div>
             <div id="customDtWrap">
               <div class="cdt-field">
@@ -572,7 +572,7 @@
                 <label class="cdt-label" for="cDtSingle">Select Date</label>
                 <input type="date" id="cDtSingle" onchange="updSingleDt()" class="cdt-input">
               </div>
-              <button class="btn cdt-clear-btn" onclick="clearSingleDt()">Clear</button>
+              <button type="button" class="btn cdt-clear-btn" onclick="clearSingleDt()">Clear</button>
             </div>
             <div class="fltr-scroll fltr-sections">
               <div class="fltr-row">
@@ -3399,11 +3399,11 @@
       renderTxList();
     }
 
-    function setModeFilt(filterVal, btn) {
+    function setModeFilt(filterVal, btn, keepEvent) {
       cModeFilt = filterVal;
       txVisibleCount = (cDtFilt === 'today' && filterVal !== 'event' && filterVal !== 'subscription') ? TX_TODAY_SIZE : TX_PAGE_SIZE;
       document.querySelectorAll('.ft.mode-flt').forEach(b => b.classList.remove('act'));
-      btn.classList.add('act');
+      if (btn) btn.classList.add('act');
       const evtWrap = document.getElementById('eventTxFilterWrap');
       if (evtWrap) evtWrap.style.display = filterVal === 'event' ? 'block' : 'none';
       // Toggle tx panel height expansion for event mode
@@ -3419,6 +3419,10 @@
         if (customWrap) customWrap.style.display = 'none';
         if (singleWrap) singleWrap.style.display = 'none';
       } else {
+        if (!keepEvent && cEventFilt !== 'all') {
+          if (typeof setEvtTxFilt === 'function') setEvtTxFilt('all');
+          else cEventFilt = 'all';
+        }
         dtBtns.forEach(b => { b.style.opacity = ''; b.style.pointerEvents = ''; });
         if (customWrap && cDtFilt === 'custom') customWrap.style.display = 'flex';
         if (singleWrap && cDtFilt === 'date') singleWrap.style.display = 'flex';
@@ -4838,21 +4842,21 @@
       }
       if (cDtFilt === 'month') {
         const monthPrefix = todayISO.slice(0, 7);
-        return sourceList.filter(t => t.date.startsWith(monthPrefix));
+        return sourceList.filter(t => t.date && t.date.startsWith(monthPrefix));
       }
       if (cDtFilt === 'year') {
         const yearPrefix = todayISO.slice(0, 4);
-        return sourceList.filter(t => t.date.startsWith(yearPrefix));
+        return sourceList.filter(t => t.date && t.date.startsWith(yearPrefix));
       }
       if (cDtFilt === 'custom') {
         const fromDt = document.getElementById('cDtFrom').value;
         const toDt = document.getElementById('cDtTo').value;
         if (!fromDt && !toDt) return sourceList;
-        return sourceList.filter(t => (!fromDt || t.date >= fromDt) && (!toDt || t.date <= toDt));
+        return sourceList.filter(t => t.date && (!fromDt || t.date >= fromDt) && (!toDt || t.date <= toDt));
       }
       if (cDtFilt === 'date') {
         const singleDt = ((document.getElementById('cDtSingle') || {}).value || '').trim();
-        return singleDt ? sourceList.filter(t => t.date === singleDt) : [];
+        return /^\d{4}-\d{2}-\d{2}$/.test(singleDt) ? sourceList.filter(t => t.date === singleDt) : [];
       }
       return sourceList;
     }
@@ -4861,7 +4865,7 @@
       if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '';
       const d = new Date(dateStr + 'T00:00:00');
       if (isNaN(d.getTime())) return dateStr;
-      return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+      return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
     }
 
     function renderTxList() {
@@ -4925,7 +4929,8 @@
         else filtExpense += t.amount;
       });
 
-      const singleDt = (cDtFilt === 'date' && !filterByEvent) ? (((document.getElementById('cDtSingle') || {}).value || '').trim()) : '';
+      const rawSingleDt = (cDtFilt === 'date' && !filterByEvent) ? (((document.getElementById('cDtSingle') || {}).value || '').trim()) : '';
+      const singleDt = /^\d{4}-\d{2}-\d{2}$/.test(rawSingleDt) ? rawSingleDt : '';
 
       if (!list.length) {
         if (cDtFilt === 'date' && !filterByEvent) {
@@ -6436,6 +6441,20 @@
     // ═════════════════════════════════════════════════════════════════════════
     window.triggerInsightAction = function (actionType, param, extra) {
       try {
+        function clearTxEventOverride() {
+          if (cEventFilt !== 'all') {
+            if (typeof setEvtTxFilt === 'function') setEvtTxFilt('all');
+            else cEventFilt = 'all';
+          }
+          if (cModeFilt === 'event') {
+            const allModeBtn = Array.from(document.querySelectorAll('.ft.mode-flt')).find(function (b) {
+              return b.textContent.trim().toLowerCase() === 'all' || b.classList.contains('mode-flt-all');
+            });
+            if (allModeBtn && typeof setModeFilt === 'function') setModeFilt('all', allModeBtn);
+            else cModeFilt = 'all';
+          }
+        }
+
         function syncInsightPeriodToTxFilter() {
           const df = _insightDateFilt || 'month';
           const isEvt = Boolean(_insightEventFilt && _insightEventFilt !== 'all' && events[_insightEventFilt]);
@@ -6448,16 +6467,7 @@
               setModeFilt('event', evBtn);
             }
           } else {
-            if (cEventFilt !== 'all' && typeof setEvtTxFilt === 'function') {
-              setEvtTxFilt('all');
-            }
-            if (cModeFilt === 'event') {
-              const allModeBtn = Array.from(document.querySelectorAll('.ft.mode-flt')).find(function (b) {
-                return b.textContent.trim().toLowerCase() === 'all' || b.classList.contains('mode-flt-all');
-              });
-              if (allModeBtn && typeof setModeFilt === 'function') setModeFilt('all', allModeBtn);
-              else cModeFilt = 'all';
-            }
+            clearTxEventOverride();
             if ((df === 'month' || df === 'year' || df === 'all') && cDtFilt !== df) {
               const targetBtn = Array.from(document.querySelectorAll('.ft.dt-flt')).find(function (b) {
                 const txt = b.textContent.trim().toLowerCase();
@@ -6496,7 +6506,7 @@
         }
 
         // Helper: fully reset all orthogonal tx filters before applying a new one
-        function resetTxFilters() {
+        function resetTxFilters(keepEvent) {
           cTxSearch = '';
           cCatFilt = 'all';
           const sInput = document.getElementById('txSearch');
@@ -6506,7 +6516,7 @@
             const allModeBtn = Array.from(document.querySelectorAll('.ft.mode-flt')).find(function (b) {
               return b.textContent.trim().toLowerCase() === 'all' || b.classList.contains('mode-flt-all');
             });
-            if (allModeBtn && typeof setModeFilt === 'function') setModeFilt('all', allModeBtn);
+            if (allModeBtn && typeof setModeFilt === 'function') setModeFilt('all', allModeBtn, keepEvent);
             else cModeFilt = 'all';
           }
         }
@@ -6556,6 +6566,7 @@
           if (txEl) txEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
         } else if (actionType === 'filter-date') {
           if (param) {
+            clearTxEventOverride();
             resetTxFilters();
             // Peak spend day insight filters to expenses
             setTxType('expense');
@@ -6605,8 +6616,9 @@
             }, 180);
           }
         } else if (actionType === 'filter-mode') {
+          const isEvtModeAction = Boolean(_insightEventFilt && _insightEventFilt !== 'all' && events[_insightEventFilt]);
           syncInsightPeriodToTxFilter();
-          resetTxFilters();
+          resetTxFilters(isEvtModeAction);
           // Online vs Cash channel insights filter to expenses
           setTxType('expense');
           const modeVal = param || 'all';
@@ -6618,7 +6630,7 @@
             return txt === 'all' || b.classList.contains('mode-flt-all');
           });
           if (modeBtn && typeof setModeFilt === 'function') {
-            setModeFilt(modeVal, modeBtn);
+            setModeFilt(modeVal, modeBtn, isEvtModeAction);
           } else {
             cModeFilt = modeVal;
             if (typeof renderTxList === 'function') renderTxList();
