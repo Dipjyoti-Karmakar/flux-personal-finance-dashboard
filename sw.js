@@ -1,10 +1,10 @@
 // Flux Service Worker - Offline-first caching strategy
-// V62: Bump style.css cache for single-date transaction filter
-const CACHE_NAME = 'flux-v62';
+// V63: Fix recurring subscription auto-logging, edit-save, and day-rollover sync
+const CACHE_NAME = 'flux-v63';
 // Assets to pre-cache on install
 const PRE_CACHE = [
-  './?v=44',
-  './index.html?v=44',
+  './?v=45',
+  './index.html?v=45',
   './style.css?v=7',
   './manifest.json?v=7',
   './icon.svg?v=7',
