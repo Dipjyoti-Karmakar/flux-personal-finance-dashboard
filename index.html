@@ -2443,6 +2443,14 @@
     let unsubscribeEvents = null;
     let unsubscribeActivityLog = null;
     let unsubscribeRecurring = null;
+    let _authEpoch = 0;
+    let _txListenerError = false;
+    let _syncQueueRunning = false;
+    let _syncQueuePending = false;
+    let _recCatchUpPromise = null;
+    let _recCatchUpToken = null;
+    let _recCatchUpRetryTimer = null;
+    let _recCatchUpRetryCount = 0;
     let eventsUseFallback = false;
     let activityLogs = [];
     let recurringList = [];
@@ -2678,12 +2686,17 @@
       } catch (e) { return []; }
     })();
     let _syncRetryTimer = null;
-    function queueFailedSync(op, col, id, data, isMerge = false, silent = false) {
+    function queueFailedSync(op, col, id, data, isMerge = false, silent = false, targetUid = userId) {
+      const itemUid = (typeof targetUid === 'string' && targetUid) ? targetUid : null;
+      if (!itemUid) {
+        console.warn(`[SyncQueue] Refusing to queue ${op}/${col}/${id} without an originating user ID.`);
+        return;
+      }
       // M7 FIX: Track retryCount so permanently-failing items (e.g. activity log entries
       // blocked by Firestore rules) don't accumulate in localStorage indefinitely.
       // Items that have already failed 10 times are silently dropped.
       // The existing matching entry is always removed first to prevent duplication.
-      const existingIdx = syncQueue.findIndex(q => q.op === op && q.col === col && q.id === id);
+      const existingIdx = syncQueue.findIndex(q => q.op === op && q.col === col && q.id === id && q.uid === itemUid);
       const retryCount = existingIdx !== -1 ? (syncQueue[existingIdx].retryCount || 0) + 1 : 0;
       if (existingIdx !== -1) syncQueue.splice(existingIdx, 1); // remove stale entry (drop or replace)
       if (retryCount >= 10) {
@@ -2691,8 +2704,11 @@
         localStorage.setItem('flux_sync_queue', JSON.stringify(syncQueue));
         return;
       }
-      syncQueue.push({ op, col, id, data, isMerge, ts: Date.now(), uid: userId || null, retryCount });
+      syncQueue.push({ op, col, id, data, isMerge, ts: Date.now(), uid: itemUid, retryCount });
       localStorage.setItem('flux_sync_queue', JSON.stringify(syncQueue));
+
+      // Do not apply local state mutations or UI notifications for another/signed-out account
+      if (itemUid !== userId) return;
 
       // Instantly apply the failed sync to local state so it doesn't disappear from UI
       if (col === 'transactions' && data && typeof txs !== 'undefined') {
@@ -2714,57 +2730,88 @@
 
       if (!silent) showToast('Saved offline. Will sync when connected.', 'ok');
       // Retry sync shortly if we're actually online (updateDoc may have failed transiently)
-      if (navigator.onLine && userId) {
+      if (navigator.onLine && userId === itemUid) {
         clearTimeout(_syncRetryTimer);
         _syncRetryTimer = setTimeout(() => processSyncQueue(), 2000);
       }
     }
     async function processSyncQueue() {
       if (syncQueue.length === 0 || !navigator.onLine || !userId) return;
-      // Only process entries belonging to the current user (or legacy entries with no uid)
-      const queue = syncQueue.filter(item => !item.uid || item.uid === userId);
-      const otherUserQueue = syncQueue.filter(item => item.uid && item.uid !== userId);
-      syncQueue = otherUserQueue;
-      localStorage.setItem('flux_sync_queue', JSON.stringify(syncQueue));
-      if (!queue.length) return;
-      let c = 0;
-      const failed = [];
-      for (const item of queue) {
-        try {
-          if (item.op === 'setDoc') await setDoc(doc(db, 'users', userId, item.col, item.id), item.data, item.isMerge ? { merge: true } : undefined);
-          else if (item.op === 'updateDoc') {
-            // Translate __DELETE__ sentinels back to deleteField() for true field removal
-            const payload = {};
-            let hasDelete = false;
-            for (const [k, v] of Object.entries(item.data)) {
-              if (v === '__DELETE__') { payload[k] = deleteField(); hasDelete = true; }
-              else payload[k] = v;
-            }
-            if (hasDelete) await updateDoc(doc(db, 'users', userId, item.col, item.id), payload);
-            else await setDoc(doc(db, 'users', userId, item.col, item.id), item.data, { merge: true });
+      if (_syncQueueRunning) {
+        _syncQueuePending = true;
+        return;
+      }
+      _syncQueueRunning = true;
+      const replayUid = userId;
+      const replayEpoch = _authEpoch;
+      try {
+        // Only process entries explicitly owned by the active user
+        const queue = syncQueue.filter(item => item.uid === replayUid);
+        const otherUserQueue = syncQueue.filter(item => typeof item.uid === 'string' && item.uid && item.uid !== replayUid);
+        syncQueue = otherUserQueue;
+        localStorage.setItem('flux_sync_queue', JSON.stringify(syncQueue));
+        if (!queue.length) return;
+        let c = 0;
+        const failed = [];
+        let abortedForContext = false;
+        for (let i = 0; i < queue.length; i++) {
+          if (!navigator.onLine || userId !== replayUid || _authEpoch !== replayEpoch) {
+            failed.push(...queue.slice(i));
+            abortedForContext = true;
+            break;
           }
-          else if (item.op === 'deleteDoc') await deleteDoc(doc(db, 'users', userId, item.col, item.id));
-          // Only count user-facing operations (not activity log entries) for the toast
-          if (item.col !== 'activities' && item.col !== 'debt_activities') c++;
-        } catch (e) {
-          console.warn('Sync queue item failed, re-queuing:', e);
-          if (e?.code !== 'permission-denied') failed.push(item);
+          const item = queue[i];
+          try {
+            if (item.op === 'setDoc') await setDoc(doc(db, 'users', replayUid, item.col, item.id), item.data, item.isMerge ? { merge: true } : undefined);
+            else if (item.op === 'updateDoc') {
+              // Translate __DELETE__ sentinels back to deleteField() for true field removal
+              const payload = {};
+              let hasDelete = false;
+              for (const [k, v] of Object.entries(item.data)) {
+                if (v === '__DELETE__') { payload[k] = deleteField(); hasDelete = true; }
+                else payload[k] = v;
+              }
+              if (hasDelete) await updateDoc(doc(db, 'users', replayUid, item.col, item.id), payload);
+              else await setDoc(doc(db, 'users', replayUid, item.col, item.id), item.data, { merge: true });
+            }
+            else if (item.op === 'deleteDoc') await deleteDoc(doc(db, 'users', replayUid, item.col, item.id));
+            // Only count user-facing operations (not activity log entries) for the toast
+            if (item.col !== 'activities' && item.col !== 'debt_activities') c++;
+          } catch (e) {
+            console.warn('Sync queue item failed, re-queuing:', e);
+            if (e?.code !== 'permission-denied') failed.push(item);
+          }
+        }
+        // Re-queue any failed or un-replayed items so they aren't lost
+        if (failed.length > 0) {
+          syncQueue.push(...failed);
+          localStorage.setItem('flux_sync_queue', JSON.stringify(syncQueue));
+        }
+        if (c > 0 && !abortedForContext && userId === replayUid && _authEpoch === replayEpoch) {
+          showToast(`Synced ${c} offline action${c !== 1 ? 's' : ''}`, 'ok');
+        }
+      } finally {
+        _syncQueueRunning = false;
+        if (_syncQueuePending) {
+          _syncQueuePending = false;
+          if (navigator.onLine && userId && syncQueue.some(item => item.uid === userId)) {
+            processSyncQueue();
+          }
         }
       }
-      // Re-queue any failed items so they aren't lost
-      if (failed.length > 0) {
-        syncQueue.push(...failed);
-        localStorage.setItem('flux_sync_queue', JSON.stringify(syncQueue));
-      }
-      if (c > 0) showToast(`Synced ${c} offline action${c !== 1 ? 's' : ''}`, 'ok');
     }
 
     window.addEventListener('online', () => {
       const ob = document.getElementById('offlineBanner'); if (ob) ob.style.display = 'none';
       processSyncQueue();
+      if (userId && _txListenerError) {
+        loadDataFromCloud();
+        return;
+      }
       if (userId && _txsLoaded && recurringList && recurringList.length) {
         _recCatchUpDone = false;
         _earlyPayDone = false;
+        _recCatchUpRetryCount = 0;
         debouncedRender();
       }
     });
@@ -2808,10 +2855,11 @@
           const dtEl = document.getElementById('txDt');
           if (dtEl && dtEl.value === _lastToday) dtEl.value = _now;
           _lastToday = _now;
+          _recCatchUpDone = false;
+          _earlyPayDone = false;
+          _recCatchUpRetryCount = 0;
+          _sessionEarlyPayRecs.clear();
           if (userId && _txsLoaded && recurringList && recurringList.length) {
-            _recCatchUpDone = false;
-            _earlyPayDone = false;
-            _sessionEarlyPayRecs.clear();
             debouncedRender();
           }
           if (typeof checkUpcomingBills === 'function') checkUpcomingBills();
@@ -2936,8 +2984,67 @@
 
     let _debtWasSignedIn = false;
 
+    function resetAuthSessionState() {
+      _authEpoch++;
+      if (_renderTimer) { clearTimeout(_renderTimer); _renderTimer = null; }
+      if (_recCatchUpRetryTimer) { clearTimeout(_recCatchUpRetryTimer); _recCatchUpRetryTimer = null; }
+      if (_undoTimer) { clearTimeout(_undoTimer); _undoTimer = null; }
+      if (_syncRetryTimer) { clearTimeout(_syncRetryTimer); _syncRetryTimer = null; }
+      _undoTxData = null;
+      txs = [];
+      descCache = null;
+      events = {};
+      activityLogs = [];
+      recurringList = [];
+      _txsLoaded = false;
+      _txListenerError = false;
+      _recCatchUpDone = false;
+      _earlyPayDone = false;
+      _tagPastDone = false;
+      _recCatchUpRunning = false;
+      _recCatchUpPending = false;
+      _recCatchUpPromise = null;
+      _recCatchUpToken = null;
+      _recCatchUpRetryCount = 0;
+      _earlyPayRunning = false;
+      _tagPastRunning = false;
+      _syncUntaggedRunning = false;
+      _sessionEarlyPayRecs.clear();
+      _sessionTaggedTxIds.clear();
+      _pendingRecUpdates.clear();
+      _pendingTxUpdates.clear();
+      _pendingTxTokens.clear();
+      _pendingReceiptPatches.clear();
+      globallyMatchedTxIds.clear();
+      triggeringRecs.clear();
+      _earlyPayProcessing.clear();
+      _markingPaid.clear();
+      _openSubHistPanels.clear();
+      _subHistLastHtml.clear();
+      _recurringLastHtml = '';
+    }
+
     onAuthStateChanged(auth, (user) => {
       if (user) {
+        const prevUserId = userId;
+        if (prevUserId !== user.uid) {
+          resetAuthSessionState();
+          if (prevUserId && _debtWasSignedIn) {
+            debtPersons = [];
+            debtRecords = [];
+            if (typeof debtActivityLogs !== 'undefined') debtActivityLogs = [];
+            if (typeof saveDebtLocal === 'function') saveDebtLocal();
+            if (typeof saveDebtLogsLocal === 'function') saveDebtLogsLocal();
+          }
+        } else {
+          _authEpoch++;
+          if (_renderTimer) { clearTimeout(_renderTimer); _renderTimer = null; }
+          if (_recCatchUpRetryTimer) { clearTimeout(_recCatchUpRetryTimer); _recCatchUpRetryTimer = null; }
+          _recCatchUpRunning = false;
+          _recCatchUpPending = false;
+          _recCatchUpPromise = null;
+          _recCatchUpToken = null;
+        }
         _debtWasSignedIn = true;
         userId = user.uid;
         processSyncQueue();
@@ -2962,8 +3069,6 @@
         showSkeletons();
       } else {
         userId = null;
-        txs = [];
-        events = {};
         if (unsubscribeFirestore) unsubscribeFirestore();
         if (unsubscribeEvents) unsubscribeEvents();
         if (unsubscribeActivityLog) unsubscribeActivityLog();
@@ -2971,17 +3076,7 @@
         if (_unsubDebtPersons) _unsubDebtPersons();
         if (_unsubDebtRecords) _unsubDebtRecords();
         if (_unsubDebtLogs) _unsubDebtLogs();
-        activityLogs = [];
-        recurringList = [];
-        _txsLoaded = false;
-        _recCatchUpDone = false;
-        _earlyPayDone = false;
-        _tagPastDone = false;
-        _sessionEarlyPayRecs.clear();
-        _sessionTaggedTxIds.clear();
-        _pendingRecUpdates.clear();
-        _pendingTxUpdates.clear();
-        _pendingTxTokens.clear();
+        resetAuthSessionState();
         if (_debtWasSignedIn) {
           _debtWasSignedIn = false;
           debtPersons = [];
@@ -3026,7 +3121,14 @@
 
     function loadDataFromCloud() {
       if (!userId) return;
+      if (unsubscribeFirestore) unsubscribeFirestore();
+      const listenerEpoch = _authEpoch;
+      const listenerUid = userId;
       _txsLoaded = false;
+      _txListenerError = false;
+      _recCatchUpDone = false;
+      _earlyPayDone = false;
+      _sessionEarlyPayRecs.clear();
       // Show loading spinner while initial sync is in progress
       const dot = document.getElementById('cloudDot');
       dot.className = 'sync-dot';
@@ -3037,9 +3139,10 @@
       text.textContent = 'Syncing…';
       text.style.color = 'var(--ac)';
 
-      const colRef = collection(db, 'users', userId, 'transactions');
+      const colRef = collection(db, 'users', listenerUid, 'transactions');
 
       unsubscribeFirestore = onSnapshot(colRef, (snapshot) => {
+        if (_authEpoch !== listenerEpoch || userId !== listenerUid) return;
         let hasNonEchoChange = false;
         snapshot.docChanges().forEach(change => {
           if (change.type === 'added' || change.type === 'removed') hasNonEchoChange = true;
@@ -3050,7 +3153,8 @@
             if (!_sessionTaggedTxIds.has(cid) && !_pendingTxUpdates.has(cid)) hasNonEchoChange = true;
           }
         });
-        if (hasNonEchoChange) {
+        const isFirstSnapshot = !_txsLoaded;
+        if (hasNonEchoChange || isFirstSnapshot) {
           _tagPastDone = false;
           _earlyPayDone = false;
           _recCatchUpDone = false;
@@ -3101,6 +3205,7 @@
         descCache = null;
         // Merge any pending offline transactions from syncQueue that aren't in the snapshot yet
         syncQueue.forEach(q => {
+          if (q.uid !== listenerUid) return;
           if (q.col === 'transactions' && (q.op === 'setDoc' || q.op === 'updateDoc') && q.data) {
             const existingIdx = txs.findIndex(t => t.id === q.id);
             if (existingIdx !== -1) {
@@ -3115,7 +3220,7 @@
             txs = txs.filter(t => t.id !== q.id);
           }
         });
-        if (syncQueue.some(q => q.col === 'transactions')) {
+        if (syncQueue.some(q => q.uid === listenerUid && q.col === 'transactions')) {
           txs.sort((a, b) => {
             const dDiff = new Date(b.date + 'T00:00:00').getTime() - new Date(a.date + 'T00:00:00').getTime();
             return dDiff !== 0 ? dDiff : ((b.createdAt || 0) - (a.createdAt || 0));
@@ -3160,6 +3265,7 @@
         text.textContent = 'Sync: Completed';
         text.style.color = 'var(--tx)';
 
+        _txListenerError = false;
         _txsLoaded = true;
         debouncedRender();
         // Guard: if a receipt upload is in-flight for a tx that just appeared in the
@@ -3181,8 +3287,10 @@
           });
         }
       }, (err) => {
+        if (_authEpoch !== listenerEpoch || userId !== listenerUid) return;
         console.error("Cloud sync error:", err);
-        _txsLoaded = true;
+        _txsLoaded = false;
+        _txListenerError = true;
         const dot = document.getElementById('cloudDot');
         dot.className = 'sync-dot offline';
         dot.style.background = ''; dot.style.boxShadow = ''; dot.style.animation = '';
@@ -3487,6 +3595,8 @@
           showToast('Please Sign In to save transactions', 'er');
           return;
         }
+        const opUid = userId;
+        const opEpoch = _authEpoch;
 
         const eventId = document.getElementById('txEvent').value || '';
         let finalAmt = amt;
@@ -3586,21 +3696,22 @@
         const btn = document.querySelector('.fb2 .sbtn');
         let saved = false;
         try {
-          const docRef = doc(db, 'users', userId, 'transactions', txId);
+          const docRef = doc(db, 'users', opUid, 'transactions', txId);
           await setDoc(docRef, newTx);
           saved = true;
         } catch (e) {
           console.error("Error adding transaction (queuing for offline sync)", e);
-          // Queue for sync when back online
-          // Remove the optimistic entry first so queueFailedSync re-inserts cleanly
-          const optIdx = txs.findIndex(t => t.id === txId);
-          if (optIdx !== -1) txs.splice(optIdx, 1);
-          queueFailedSync('setDoc', 'transactions', txId, newTx);
-          // queueFailedSync already inserts into txs and calls debouncedRender
+          // Queue for sync under the originating account
+          if (userId === opUid && _authEpoch === opEpoch) {
+            const optIdx = txs.findIndex(t => t.id === txId);
+            if (optIdx !== -1) txs.splice(optIdx, 1);
+          }
+          queueFailedSync('setDoc', 'transactions', txId, newTx, false, false, opUid);
+          // queueFailedSync already inserts into txs and calls debouncedRender when opUid is active
           saved = true;
         }
 
-        if (saved) {
+        if (saved && userId === opUid && _authEpoch === opEpoch) {
           document.getElementById('txD').value = '';
           document.getElementById('txA').value = '';
           document.getElementById('txDt').value = getTodayStr();
@@ -4166,6 +4277,7 @@
       }
 
       if (!userId) return;
+      const opUid = userId;
 
       // B6: Cloudinary uses publicId not .path; deleteReceiptFromStorage is a no-op for now
       if (logData?._receiptPublicId) {
@@ -4173,27 +4285,29 @@
       }
 
       try {
-        await deleteDoc(doc(db, 'users', userId, 'transactions', id));
+        await deleteDoc(doc(db, 'users', opUid, 'transactions', id));
       } catch (e) {
         console.error('Error deleting', e);
-        queueFailedSync('deleteDoc', 'transactions', id, null);
+        queueFailedSync('deleteDoc', 'transactions', id, null, false, false, opUid);
       }
     }
 
     async function undoDelete() {
       if (!_undoTxData || !userId) return;
+      const opUid = userId;
+      const opEpoch = _authEpoch;
       const { id, data } = _undoTxData;
       if (_undoTimer) { clearTimeout(_undoTimer); _undoTimer = null; }
       const el = document.getElementById('toast');
       el.className = 'tst';
       try {
-        await setDoc(doc(db, 'users', userId, 'transactions', id), data);
-        showToast('Transaction restored', 'ok');
+        await setDoc(doc(db, 'users', opUid, 'transactions', id), data);
+        if (userId === opUid && _authEpoch === opEpoch) showToast('Transaction restored', 'ok');
       } catch (e) {
         console.error('Undo failed', e);
-        queueFailedSync('setDoc', 'transactions', id, data);
+        queueFailedSync('setDoc', 'transactions', id, data, false, false, opUid);
       }
-      _undoTxData = null;
+      if (userId === opUid && _authEpoch === opEpoch) _undoTxData = null;
     }
 
     // FIXED: No longer suppresses ALL toasts during the undo window — only suppresses
@@ -4362,6 +4476,8 @@
       _renderTimer = setTimeout(() => {
         _renderTimer = null;
         render();
+        const epoch = _authEpoch;
+        let recPipelinePromise = Promise.resolve();
         // Auto-add subscriptions whose due date has arrived.
         // checkAndTriggerRecurring creates transactions for subs with nextDue <= today.
         // Gated by _recCatchUpDone to prevent the infinite loop:
@@ -4369,34 +4485,44 @@
         // Reset on non-echo tx changes and recurring structural changes.
         if (!_recCatchUpDone && _txsLoaded && recurringList && recurringList.length) {
           _recCatchUpDone = true;
-          checkAndTriggerRecurring().then(() => {
-            if (!_earlyPayDone) {
-              detectEarlyPayments().then((matched) => {
-                if (!matched) _earlyPayDone = true;
+          recPipelinePromise = checkAndTriggerRecurring().then(() => {
+            if (_authEpoch !== epoch) return;
+            if (!_earlyPayDone && !_earlyPayRunning) {
+              return detectEarlyPayments().then((matched) => {
+                if (_authEpoch === epoch && !matched && _recCatchUpDone) _earlyPayDone = true;
               });
             }
           }).catch(e => console.error('checkAndTriggerRecurring (render) failed:', e));
         } else if (_txsLoaded && !_earlyPayDone) {
-          detectEarlyPayments().then((matched) => {
-            if (!matched) _earlyPayDone = true;
-          });
+          const waitForCatchUp = _recCatchUpPromise || Promise.resolve();
+          recPipelinePromise = waitForCatchUp.then(() => {
+            if (_authEpoch !== epoch || _earlyPayDone || _earlyPayRunning || _recCatchUpRunning || !_recCatchUpDone) return;
+            return detectEarlyPayments().then((matched) => {
+              if (_authEpoch === epoch && !matched && _recCatchUpDone) _earlyPayDone = true;
+            });
+          }).catch(e => console.error('detectEarlyPayments (render) failed:', e));
+        } else if (_recCatchUpPromise) {
+          recPipelinePromise = _recCatchUpPromise.catch(() => {});
         }
 
-        // FIX: independent of the block above now, so a fresh _recCatchUpDone=false
-        // (e.g. right after adding/editing a subscription's altAmounts) can no
-        // longer starve this call.
-        if (!_tagPastDone) {
-          tagPastSubscriptions().then((count) => {
-            if (count === 0) _tagPastDone = true;
-          }).catch(e => console.error('tagPastSubscriptions failed:', e));
-        }
-
-        // Background sweep to ensure any transaction that matches a subscription
-        // (including via altAmounts) gets the _recurring tag, even if it was skipped
-        // by the strict date guards of checkAndTrigger / detectEarlyPayments.
-        if (_tagPastDone || _tagPastRunning) {
-          syncUntaggedMatches();
-        }
+        // Sequence past-payment backfill after catch-up & early-payment detection
+        // so tagPastSubscriptions cannot prematurely tag an early-payment candidate.
+        recPipelinePromise.then(() => {
+          if (_authEpoch !== epoch) return;
+          if (!_tagPastDone) {
+            return tagPastSubscriptions().then((count) => {
+              if (_authEpoch === epoch && count === 0) _tagPastDone = true;
+            }).catch(e => console.error('tagPastSubscriptions failed:', e));
+          }
+        }).then(() => {
+          if (_authEpoch !== epoch) return;
+          // Background sweep to ensure any transaction that matches a subscription
+          // (including via altAmounts) gets the _recurring tag, even if it was skipped
+          // by the strict date guards of checkAndTrigger / detectEarlyPayments.
+          if (_tagPastDone || _tagPastRunning) {
+            syncUntaggedMatches();
+          }
+        });
       }, 120);
     }
 
@@ -4404,6 +4530,9 @@
       if (_syncUntaggedRunning) return;    // Re-entrancy guard
       if (!userId || !recurringList.length || !txs.length) return;
       _syncUntaggedRunning = true;
+      const runEpoch = _authEpoch;
+      const runUid = userId;
+      const isStale = () => _authEpoch !== runEpoch || userId !== runUid;
       try {
         const toTag = [];
 
@@ -4448,6 +4577,7 @@
         });
         // Safety: clear pending entries after 15s
         setTimeout(() => {
+          if (_authEpoch !== runEpoch) return;
           toTag.forEach(({ txId }) => {
             if (_pendingTxTokens.get(txId) === opToken) {
               _pendingTxUpdates.delete(txId);
@@ -4458,6 +4588,7 @@
 
         try {
           for (let i = 0; i < toTag.length; i += 450) {
+            if (isStale()) break;
             const chunk = toTag.slice(i, i + 450);
             const eligible = chunk.filter(({ txId }) => !_txWriteLocks.has(txId));
             if (!eligible.length) continue;
@@ -4465,7 +4596,7 @@
             // BUGFIX: Use individual updateDoc calls to prevent atomic batch failures
             // from ruining the whole chunk if one document is missing or invalid.
             const promises = eligible.map(({ txId, recId }) => {
-              return updateDoc(doc(db, 'users', userId, 'transactions', txId), { _recurring: true, subId: recId })
+              return updateDoc(doc(db, 'users', runUid, 'transactions', txId), { _recurring: true, subId: recId })
                 .then(() => ({ txId, recId }))
                 .catch(e => {
                   console.warn(`Background auto-tag failed for ${txId}:`, e);
@@ -4473,6 +4604,7 @@
                 });
             });
             const results = await Promise.allSettled(promises);
+            if (isStale()) break;
             results.forEach(res => {
               if (res.status === 'fulfilled') {
                 const { txId, recId } = res.value;
@@ -4483,11 +4615,13 @@
             });
           }
         } finally {
-          toTag.forEach(({ txId }) => {
-            if (!successfullyCommitted.has(txId)) {
-              _sessionTaggedTxIds.delete(txId);
-            }
-          });
+          if (!isStale()) {
+            toTag.forEach(({ txId }) => {
+              if (!successfullyCommitted.has(txId)) {
+                _sessionTaggedTxIds.delete(txId);
+              }
+            });
+          }
         }
         // Firestore onSnapshot will trigger debouncedRender after batch commits.
         // Do NOT call debouncedRender() here — it creates a self-triggering loop
@@ -4495,7 +4629,7 @@
       } catch (e) {
         console.error("Background auto-tag failed:", e);
       } finally {
-        _syncUntaggedRunning = false;
+        if (!isStale()) _syncUntaggedRunning = false;
       }
     }
 
@@ -4503,6 +4637,9 @@
       if (_tagPastRunning) return -1;  // Re-entrancy — not "nothing to tag", caller must not set _tagPastDone
       if (!userId || !recurringList || !recurringList.length || !txs || !txs.length) return 0;
       _tagPastRunning = true;
+      const runEpoch = _authEpoch;
+      const runUid = userId;
+      const isStale = () => _authEpoch !== runEpoch || userId !== runUid;
       let toTag = [];
       const successfullyCommitted = new Set();
       try {
@@ -4520,13 +4657,15 @@
         });
         if (toUntag.length) {
           for (let i = 0; i < toUntag.length; i += 450) {
+            if (isStale()) return 0;
             const chunk = toUntag.slice(i, i + 450);
             const eligible = chunk.filter(tx => !_txWriteLocks.has(tx.id) && !_pendingTxUpdates.has(tx.id));
             if (!eligible.length) continue;
 
             const batch = writeBatch(db);
-            eligible.forEach(tx => batch.update(doc(db, 'users', userId, 'transactions', tx.id), { _recurring: deleteField(), subId: deleteField() }));
+            eligible.forEach(tx => batch.update(doc(db, 'users', runUid, 'transactions', tx.id), { _recurring: deleteField(), subId: deleteField() }));
             await batch.commit();
+            if (isStale()) return 0;
 
             eligible.forEach(tx => {
               if (_txWriteLocks.has(tx.id) || _pendingTxUpdates.has(tx.id)) return;
@@ -4586,6 +4725,7 @@
         });
         // Safety: clear pending entries after 15s (batch writes may be slower than single docs)
         setTimeout(() => {
+          if (_authEpoch !== runEpoch) return;
           toTag.forEach(({ txId }) => {
             if (_pendingTxTokens.get(txId) === opToken) {
               _pendingTxUpdates.delete(txId);
@@ -4595,6 +4735,7 @@
         }, 15000);
 
         for (let i = 0; i < toTag.length; i += 450) {
+          if (isStale()) return 0;
           const chunk = toTag.slice(i, i + 450);
           // Re-check locks immediately before writing — a concurrent operation may have
           // acquired a write lock or pending entry since toTag was built earlier
@@ -4604,7 +4745,7 @@
           if (!eligible.length) continue;
 
           const promises = eligible.map(({ txId, recId }) => {
-            return updateDoc(doc(db, 'users', userId, 'transactions', txId), { _recurring: true, subId: recId })
+            return updateDoc(doc(db, 'users', runUid, 'transactions', txId), { _recurring: true, subId: recId })
               .then(() => ({ txId, recId }))
               .catch(e => {
                 console.warn(`tagPastSubscriptions auto-tag failed for ${txId}:`, e);
@@ -4613,6 +4754,7 @@
           });
 
           const results = await Promise.allSettled(promises);
+          if (isStale()) return 0;
           results.forEach(res => {
             if (res.status === 'fulfilled') {
               const { txId, recId } = res.value;
@@ -4627,18 +4769,23 @@
           });
         }
 
-        showToast(`Auto-tagged ${successfullyCommitted.size} past subscriptions!`, 'ok');
-        return toTag.length; // Signal: re-render needed
+        if (!isStale()) {
+          showToast(`Auto-tagged ${successfullyCommitted.size} past subscriptions!`, 'ok');
+          return toTag.length; // Signal: re-render needed
+        }
+        return 0;
       } catch (e) {
         console.error('Failed to auto-tag past subscriptions:', e);
         return 0;
       } finally {
-        toTag.forEach(({ txId }) => {
-          if (!successfullyCommitted.has(txId)) {
-            _sessionTaggedTxIds.delete(txId);
-          }
-        });
-        _tagPastRunning = false;
+        if (!isStale()) {
+          toTag.forEach(({ txId }) => {
+            if (!successfullyCommitted.has(txId)) {
+              _sessionTaggedTxIds.delete(txId);
+            }
+          });
+          _tagPastRunning = false;
+        }
       }
     }
 
@@ -5325,6 +5472,9 @@
     async function saveEditTx() {
       if (_saveEditBusy) return;
       if (!editingTxId || !userId) return;
+      const opUid = userId;
+      const opEpoch = _authEpoch;
+      const editId = editingTxId;
       _saveEditBusy = true;
       const _editSaveBtn = document.querySelector('#editMod .btn.pr');
       if (_editSaveBtn) _editSaveBtn.disabled = true;
@@ -5416,9 +5566,10 @@
         }
 
         let saved = false;
+        if (userId !== opUid || _authEpoch !== opEpoch) return;
         // OPTIMISTIC: Apply edit to local txs immediately so history panels and list
         // update without waiting for Firestore snapshot round-trip.
-        const localIdx = txs.findIndex(t => t.id === editingTxId);
+        const localIdx = txs.findIndex(t => t.id === editId);
         let prevTxState = null;
         if (localIdx !== -1) {
           prevTxState = { ...txs[localIdx] };
@@ -5445,7 +5596,7 @@
           debouncedRender();
         }
         try {
-          const docRef = doc(db, 'users', userId, 'transactions', editingTxId);
+          const docRef = doc(db, 'users', opUid, 'transactions', editId);
           await setDoc(docRef, updatedTx, { merge: true });
           saved = true;
         } catch (e) {
@@ -5456,15 +5607,15 @@
             // Replace deleteField() with __DELETE__ sentinel and use updateDoc so
             // processSyncQueue translates it back to deleteField() for true removal.
             queueData.eventId = '__DELETE__';
-            queueFailedSync('updateDoc', 'transactions', editingTxId, queueData, false);
+            queueFailedSync('updateDoc', 'transactions', editId, queueData, false, false, opUid);
           } else {
             // Optimistic update already applied above; just queue for sync
-            queueFailedSync('setDoc', 'transactions', editingTxId, queueData, true);
+            queueFailedSync('setDoc', 'transactions', editId, queueData, true, false, opUid);
           }
           saved = true;
         }
 
-        if (saved) {
+        if (saved && userId === opUid && _authEpoch === opEpoch) {
           // Reset ALL matching flags so the next debouncedRender cycle
           // can match edited transactions against active subscriptions,
           // including secondary/alt amounts via tagPastSubscriptions.
@@ -8391,13 +8542,17 @@
     function loadEvents() {
       if (!userId) return;
       if (unsubscribeEvents) unsubscribeEvents();
+      const listenerEpoch = _authEpoch;
+      const listenerUid = userId;
       eventsUseFallback = false;
-      const evtRef = collection(db, 'users', userId, 'events');
+      const evtRef = collection(db, 'users', listenerUid, 'events');
       unsubscribeEvents = onSnapshot(evtRef, (snap) => {
+        if (_authEpoch !== listenerEpoch || userId !== listenerUid) return;
         events = {};
         snap.forEach(d => { events[d.id] = { id: d.id, _src: 'events', ...d.data() }; });
         // Merge offline entries from syncQueue
         syncQueue.forEach(q => {
+          if (q.uid !== listenerUid) return;
           if ((q.col === 'events' || q.col === 'transactions') && q.data?._metaType === 'event') {
             if (q.op === 'setDoc') {
               events[q.id] = { id: q.id, _src: q.col, ...q.data };
@@ -8413,11 +8568,13 @@
         // and migrate them across automatically.
         migrateStrandedEvents();
       }, (err) => {
+        if (_authEpoch !== listenerEpoch || userId !== listenerUid) return;
         console.error('Events sync error:', err);
         if (err?.code === 'permission-denied') {
           eventsUseFallback = true;
-          const fallbackQ = query(collection(db, 'users', userId, 'transactions'), where('_metaType', '==', 'event'));
+          const fallbackQ = query(collection(db, 'users', listenerUid, 'transactions'), where('_metaType', '==', 'event'));
           unsubscribeEvents = onSnapshot(fallbackQ, (snap2) => {
+            if (_authEpoch !== listenerEpoch || userId !== listenerUid) return;
             events = {};
             snap2.forEach(d => {
               const data = d.data();
@@ -8433,6 +8590,7 @@
             });
             // Merge offline entries from syncQueue
             syncQueue.forEach(q => {
+              if (q.uid !== listenerUid) return;
               if (q.col === 'transactions' && q.data?._metaType === 'event') {
                 if (q.op === 'setDoc') {
                   events[q.id] = { id: q.id, _src: 'transactions', name: q.data.name, start: q.data.start, end: q.data.end, color: q.data.color, createdAt: q.data.createdAt };
@@ -8829,37 +8987,44 @@
         color: evt.color || '#c8a96e',
         createdAt: Date.now()
       };
+      const opUid = userId;
+      const opEpoch = _authEpoch;
       const evtId = uid();
       let saved = false;
       try {
         const payload = eventsUseFallback ? { ...cleanEvent, _metaType: 'event' } : cleanEvent;
-        await setDoc(getEventDocRef(evtId), payload);
+        await setDoc(doc(db, 'users', opUid, eventsUseFallback ? 'transactions' : 'events', evtId), payload);
         saved = true;
       } catch (e) {
         if (e?.code === 'permission-denied' && !eventsUseFallback) {
           try {
-            eventsUseFallback = true;
-            await setDoc(getEventDocRef(evtId, 'transactions'), { ...cleanEvent, _metaType: 'event' });
-            loadEvents();
+            if (userId === opUid && _authEpoch === opEpoch) eventsUseFallback = true;
+            await setDoc(doc(db, 'users', opUid, 'transactions', evtId), { ...cleanEvent, _metaType: 'event' });
+            if (userId === opUid && _authEpoch === opEpoch) loadEvents();
             saved = true;
           } catch (fallbackCreateErr) {
             console.error('Fallback create failed (queuing)', fallbackCreateErr);
-            queueFailedSync('setDoc', 'transactions', evtId, { ...cleanEvent, _metaType: 'event' });
-            events[evtId] = { id: evtId, _src: 'transactions', ...cleanEvent, _metaType: 'event' };
-            renderEvents();
+            queueFailedSync('setDoc', 'transactions', evtId, { ...cleanEvent, _metaType: 'event' }, false, false, opUid);
+            if (userId === opUid && _authEpoch === opEpoch) {
+              events[evtId] = { id: evtId, _src: 'transactions', ...cleanEvent, _metaType: 'event' };
+              renderEvents();
+            }
             saved = true;
           }
         } else {
           console.error('Error creating event (queuing)', e);
+          const colName = eventsUseFallback ? 'transactions' : 'events';
           const payload = eventsUseFallback ? { ...cleanEvent, _metaType: 'event' } : cleanEvent;
-          queueFailedSync('setDoc', eventsUseFallback ? 'transactions' : 'events', evtId, payload);
-          events[evtId] = { id: evtId, _src: eventsUseFallback ? 'transactions' : 'events', ...payload };
-          renderEvents();
+          queueFailedSync('setDoc', colName, evtId, payload, false, false, opUid);
+          if (userId === opUid && _authEpoch === opEpoch) {
+            events[evtId] = { id: evtId, _src: colName, ...payload };
+            renderEvents();
+          }
           saved = true;
         }
       }
 
-      if (saved) {
+      if (saved && userId === opUid && _authEpoch === opEpoch) {
         showToast(navigator.onLine ? 'Event created' : 'Saved offline. Will sync when connected.', 'ok');
         writeLog('ADD', { desc: cleanEvent.name, isNewEvent: true, eventId: evtId });
         showConfirm('Apply to Transactions', `Apply "${cleanEvent.name}" to transactions between ${cleanEvent.start} and ${cleanEvent.end}?`, () => assignTransactionsToEvent(evtId, cleanEvent.start, cleanEvent.end), false);
@@ -8922,25 +9087,30 @@
 
     async function editEvent(evtId, data) {
       if (!userId) return;
+      const opUid = userId;
+      const opEpoch = _authEpoch;
       const src = events[evtId]?._src;
       const oldEvt = events[evtId];
       let changed = true;
       if (oldEvt) changed = (oldEvt.name !== data.name || oldEvt.start !== data.start || oldEvt.end !== data.end || oldEvt.color !== data.color);
-      const payload = (src === 'transactions' || eventsUseFallback) ? { ...data, _metaType: 'event' } : data;
+      const colName = (src === 'transactions' || eventsUseFallback) ? 'transactions' : 'events';
+      const payload = colName === 'transactions' ? { ...data, _metaType: 'event' } : data;
 
       let saved = false;
       try {
-        await setDoc(getEventDocRef(evtId, src), payload, { merge: true });
+        await setDoc(doc(db, 'users', opUid, colName, evtId), payload, { merge: true });
         saved = true;
       } catch (e) {
         console.error('Error updating event (queuing)', e);
-        queueFailedSync('setDoc', src === 'transactions' || eventsUseFallback ? 'transactions' : 'events', evtId, payload, true);
-        if (events[evtId]) events[evtId] = { ...events[evtId], ...data };
-        renderEvents();
+        queueFailedSync('setDoc', colName, evtId, payload, true, false, opUid);
+        if (userId === opUid && _authEpoch === opEpoch) {
+          if (events[evtId]) events[evtId] = { ...events[evtId], ...data };
+          renderEvents();
+        }
         saved = true;
       }
 
-      if (saved) {
+      if (saved && userId === opUid && _authEpoch === opEpoch) {
         showToast(navigator.onLine ? 'Event updated' : 'Saved offline. Will sync when connected.', 'ok');
         if (changed) writeLog('EDIT', { desc: data.name, isEventEdit: true });
       }
@@ -8954,12 +9124,16 @@
 
     async function deleteEvent(evtId) {
       if (!userId) return;
+      const opUid = userId;
+      const opEpoch = _authEpoch;
       const eventName = events[evtId]?.name || 'Event';
       const eventSrc = events[evtId]?._src;
+      const colName = (eventSrc === 'transactions' || eventsUseFallback) ? 'transactions' : 'events';
       // Step 1: remove event tags from linked transactions
       try {
         await removeEventFromTransactions(evtId);
       } catch (e) {
+        if (userId !== opUid || _authEpoch !== opEpoch) return;
         console.error('Error removing event tag from transactions', e);
         if (navigator.onLine) {
           // Online failure means server transactions still reference the event.
@@ -8972,28 +9146,29 @@
         txs.forEach(t => {
           if (t.eventId === evtId) {
             delete t.eventId;
-            queueFailedSync('updateDoc', 'transactions', t.id, { eventId: '__DELETE__' }, false, true);
+            queueFailedSync('updateDoc', 'transactions', t.id, { eventId: '__DELETE__' }, false, true, opUid);
           }
         });
       }
+      if (userId !== opUid || _authEpoch !== opEpoch) return;
       // Step 2: delete the event document (or queue if offline)
       let docDeleted = false;
       try {
-        await deleteDoc(getEventDocRef(evtId, eventSrc));
+        await deleteDoc(doc(db, 'users', opUid, colName, evtId));
         docDeleted = true;
       } catch (e) {
         console.error('Error deleting event doc (queuing)', e);
         // C3 FIX: Only queue the delete if we're offline. Online failures mean the
         // document still exists in Firestore, so we must NOT mutate local state.
         if (!navigator.onLine) {
-          queueFailedSync('deleteDoc', eventSrc === 'transactions' || eventsUseFallback ? 'transactions' : 'events', evtId, null);
+          queueFailedSync('deleteDoc', colName, evtId, null, false, false, opUid);
           docDeleted = true; // Treat queued offline-delete as a success for local state
         } else {
-          showToast('Failed to delete event. Please try again.', 'er');
+          if (userId === opUid && _authEpoch === opEpoch) showToast('Failed to delete event. Please try again.', 'er');
           return; // Abort — do not remove from local state; Firestore still has the doc
         }
       }
-      if (docDeleted) {
+      if (docDeleted && userId === opUid && _authEpoch === opEpoch) {
         delete events[evtId];
         renderEvents();
         showToast(navigator.onLine ? 'Event deleted' : 'Saved offline. Will sync when connected.', 'ok');
@@ -9003,6 +9178,8 @@
 
     async function assignTransactionsToEvent(evtId, start, end) {
       if (!userId || !evtId) return;
+      const opUid = userId;
+      const opEpoch = _authEpoch;
       const allInRange = txs.filter(t => t.date >= start && t.date <= end);
       if (!allInRange.length) { showToast('No transactions in date range', 'er'); return; }
       // M9 FIX: Skip txs already tagged with a DIFFERENT event to avoid silent overwrites.
@@ -9018,10 +9195,12 @@
         showToast(`Applying to ${matching.length} transactions...`, 'ok');
       }
       for (let i = 0; i < matching.length; i += 450) {
+        if (userId !== opUid || _authEpoch !== opEpoch) return;
         const chunk = matching.slice(i, i + 450);
         const batch = writeBatch(db);
-        chunk.forEach(tx => { batch.set(doc(db, 'users', userId, 'transactions', tx.id), { eventId: evtId }, { merge: true }); });
+        chunk.forEach(tx => { batch.set(doc(db, 'users', opUid, 'transactions', tx.id), { eventId: evtId }, { merge: true }); });
         await batch.commit();
+        if (userId !== opUid || _authEpoch !== opEpoch) return;
         showToast(`Applied ${Math.min(i + 450, matching.length)} / ${matching.length}`, 'ok');
       }
       showToast(`Applied to ${matching.length} transactions`, 'ok');
@@ -9036,14 +9215,18 @@
 
     async function removeEventFromTransactions(evtId) {
       if (!userId) return;
+      const opUid = userId;
+      const opEpoch = _authEpoch;
       const matching = txs.filter(t => t.eventId === evtId);
       if (!matching.length) return;
       for (let i = 0; i < matching.length; i += 450) {
+        if (userId !== opUid || _authEpoch !== opEpoch) return;
         const chunk = matching.slice(i, i + 450);
         const batch = writeBatch(db);
         // Use deleteField() to properly remove eventId from Firestore documents
-        chunk.forEach(tx => { batch.set(doc(db, 'users', userId, 'transactions', tx.id), { eventId: deleteField() }, { merge: true }); });
+        chunk.forEach(tx => { batch.set(doc(db, 'users', opUid, 'transactions', tx.id), { eventId: deleteField() }, { merge: true }); });
         await batch.commit();
+        if (userId !== opUid || _authEpoch !== opEpoch) return;
         showToast(`Removing tags ${Math.min(i + 450, matching.length)} / ${matching.length}`, 'ok');
       }
       writeLog('UPDATE', { desc: `Removed event "${events[evtId]?.name || ''}" from ${matching.length} transactions`, isEventBulk: true });
@@ -9084,15 +9267,17 @@
 
     function writeLog(action, msg, txType) {
       if (!userId || !logEnabled) return;
+      const opUid = userId;
+      const opEpoch = _authEpoch;
       try {
-        const actRef = collection(db, 'users', userId, 'activities');
+        const actRef = collection(db, 'users', opUid, 'activities');
         const mStr = typeof msg === 'string' ? msg : JSON.stringify(msg);
         const entry = { a: action, m: mStr, ts: Date.now() };
         if (txType) entry.tp = txType; // 'income' or 'expense' for ADD/DELETE
         const logId = uid();
         setDoc(doc(actRef, logId), entry).catch(e => {
-          queueFailedSync('setDoc', 'activities', logId, { a: action, m: mStr, ts: Date.now(), tp: txType || null }, false, true);
-          if (document.getElementById('logView') && document.getElementById('logView').style.display !== 'none') {
+          queueFailedSync('setDoc', 'activities', logId, { a: action, m: mStr, ts: Date.now(), tp: txType || null }, false, true, opUid);
+          if (userId === opUid && _authEpoch === opEpoch && document.getElementById('logView') && document.getElementById('logView').style.display !== 'none') {
             renderLogs();
           }
         });
@@ -9179,9 +9364,12 @@
     function loadActivityLog() {
       if (!userId) return;
       if (unsubscribeActivityLog) unsubscribeActivityLog();
-      const actRef = collection(db, 'users', userId, 'activities');
+      const listenerEpoch = _authEpoch;
+      const listenerUid = userId;
+      const actRef = collection(db, 'users', listenerUid, 'activities');
       const actQuery = query(actRef, orderBy('ts', 'desc'), limit(ACTIVITY_LOG_LIMIT + 50));
       unsubscribeActivityLog = onSnapshot(actQuery, (snap) => {
+        if (_authEpoch !== listenerEpoch || userId !== listenerUid) return;
         let allDocs = [];
         snap.forEach(d => allDocs.push({ id: d.id, ref: d.ref, data: d.data() }));
         allDocs.sort((a, b) => (b.data.ts || b.data.t || 0) - (a.data.ts || a.data.t || 0));
@@ -9227,6 +9415,7 @@
 
       // Include queued activities that haven't synced yet
       syncQueue.forEach(q => {
+        if (q.uid !== userId) return;
         if (q.col === 'activities' && q.op === 'setDoc') {
           if (!logs.find(l => l.id === q.id)) {
             logs.push({ id: q.id, ...q.data });
@@ -9500,8 +9689,11 @@
     function loadRecurring() {
       if (!userId) return;
       if (unsubscribeRecurring) unsubscribeRecurring();
-      const recRef = collection(db, 'users', userId, 'recurring');
+      const listenerEpoch = _authEpoch;
+      const listenerUid = userId;
+      const recRef = collection(db, 'users', listenerUid, 'recurring');
       unsubscribeRecurring = onSnapshot(recRef, (snap) => {
+        if (_authEpoch !== listenerEpoch || userId !== listenerUid) return;
         // Echo detection: only reset loop flags when there are genuine external changes.
         // Our own writes (from checkAndTriggerRecurring / detectEarlyPayments) register
         // their rec IDs in _pendingRecUpdates. Changes to those IDs are echoes.
@@ -9524,6 +9716,7 @@
           _earlyPayDone = false;
           _sessionEarlyPayRecs.clear();
           _recCatchUpDone = false;
+          _recCatchUpRetryCount = 0;
           // NOTE: _sessionTaggedTxIds is NOT cleared here — it tracks tx-level echoes
           // and must persist regardless of recurring changes.
         }
@@ -9532,6 +9725,7 @@
         snap.forEach(d => recurringList.push({ id: d.id, ...d.data() }));
         // Merge offline entries from syncQueue
         syncQueue.forEach(q => {
+          if (q.uid !== listenerUid) return;
           if (q.col === 'recurring') {
             if (q.op === 'setDoc' && q.data) {
               const existingIdx = recurringList.findIndex(r => r.id === q.id);
@@ -9549,8 +9743,16 @@
         // detectEarlyPayments, creating a chain: write → echo → re-run → write.
         if (!_recCatchUpDone && _txsLoaded) {
           _recCatchUpDone = true;
+          const epoch = _authEpoch;
           checkAndTriggerRecurring()
-            .then(() => detectEarlyPayments())
+            .then(() => {
+              if (_authEpoch !== epoch || userId !== listenerUid) return;
+              if (!_earlyPayDone) {
+                return detectEarlyPayments().then((matched) => {
+                  if (_authEpoch === epoch && userId === listenerUid && !matched && _recCatchUpDone) _earlyPayDone = true;
+                });
+              }
+            })
             .catch(e => console.error('checkAndTriggerRecurring (loadRecurring) failed:', e));
         }
         // Ensure tagPastSubscriptions/syncUntaggedMatches run with the freshly loaded
@@ -9565,271 +9767,425 @@
     let _recCatchUpRunning = false;
     let _recCatchUpPending = false;
     async function checkAndTriggerRecurring() {
-      if (!userId || !recurringList.length) return;
+      if (!userId || !_txsLoaded) return;
       if (_recCatchUpRunning) {
         _recCatchUpPending = true;
-        return;
+        return _recCatchUpPromise;
+      }
+      if (!recurringList.length) return;
+      if (_recCatchUpRetryTimer) {
+        clearTimeout(_recCatchUpRetryTimer);
+        _recCatchUpRetryTimer = null;
       }
       _recCatchUpRunning = true;
-      // Clear per-run so stale IDs don't accumulate across Firestore snapshot callbacks.
-      // Use .clear() instead of reassignment to avoid orphaning IDs added by
-      // concurrent detectEarlyPayments (which holds a reference to the same Set).
-      globallyMatchedTxIds.clear();
-      const today = getTodayStr();
-      let triggeredCount = 0;
-      let matchedCount = 0;
+      const runEpoch = _authEpoch;
+      const runUid = userId;
+      const runToken = {};
+      _recCatchUpToken = runToken;
+      const isStale = () => _authEpoch !== runEpoch || userId !== runUid;
 
-      try {
-        for (const rec of recurringList) {
-          if (rec.archived) continue; // Archived subs never auto-trigger new transactions
-          if (rec.autoLog === false) continue; // Manual subs: handled exclusively by markAsPaid()
-          if (!rec.active || !rec.nextDue || today < rec.nextDue) continue;
-          if (triggeringRecs.has(rec.id)) continue;
-          triggeringRecs.add(rec.id);
-          // Register recurring echo marker BEFORE transaction commit so loadRecurring's
-          // onSnapshot recognizes our own write instead of treating it as an external edit.
-          _pendingRecUpdates.add(rec.id);
+      const runPromise = (async () => {
+        await Promise.resolve();
+        try {
+          let hasRetryableFailure = false;
+          do {
+            _recCatchUpPending = false;
+            hasRetryableFailure = false;
+            if (isStale() || !_txsLoaded || !recurringList.length) break;
+            // Clear per-run so stale IDs don't accumulate across Firestore snapshot callbacks.
+            // Use .clear() instead of reassignment to avoid orphaning IDs added by
+            // concurrent detectEarlyPayments (which holds a reference to the same Set).
+            globallyMatchedTxIds.clear();
+            const today = getTodayStr();
+            let triggeredCount = 0;
+            let matchedCount = 0;
+            const recsSnapshot = [...recurringList];
 
-          try {
-            const newTxs = [];
-            let updatesMade = false;
-            let committedNextDue = null;
-            let committedPaymentsMade = null;
-            let committedDeactivate = false;
+            for (const rec of recsSnapshot) {
+              if (isStale() || !_txsLoaded) break;
+              if (rec.archived) continue; // Archived subs never auto-trigger new transactions
+              if (rec.autoLog === false) continue; // Manual subs: handled exclusively by markAsPaid()
+              if (!rec.active || !rec.nextDue || today < rec.nextDue) continue;
+              if (triggeringRecs.has(rec.id)) continue;
+              triggeringRecs.add(rec.id);
+              // Register recurring echo marker BEFORE transaction commit so loadRecurring's
+              // onSnapshot recognizes our own write instead of treating it as an external edit.
+              _pendingRecUpdates.add(rec.id);
 
-            // Hoist matchedTxIds outside runTransaction so post-transaction code reads
-            // the correct set even if Firestore retried the transaction internally
-            let matchedTxIds = new Set();
-            await runTransaction(db, async (transaction) => {
-              // Clear local tracking arrays in case of retry
-              newTxs.length = 0;
-              matchedTxIds = new Set();
-              updatesMade = false;
-              let cyclesProcessed = 0;
-              const MAX_CYCLES = 60; // Safety limit (5 years monthly)
-              let updatesNeeded = false;
-              committedNextDue = null;
-              committedPaymentsMade = null;
-              committedDeactivate = false;
+              try {
+                const newTxs = [];
+                let updatesMade = false;
+                let committedNextDue = null;
+                let committedPaymentsMade = null;
+                let committedDeactivate = false;
 
-              const recRef = doc(db, 'users', userId, 'recurring', rec.id);
-              const recDoc = await transaction.get(recRef);
-              if (!recDoc.exists()) throw "not_found";
+                // Hoist matchedTxIds and refreshedTxOwners outside runTransaction so post-transaction
+                // code reads the committed set even if Firestore retried the transaction internally
+                let matchedTxIds = new Set();
+                let refreshedTxOwners = new Map();
+                await runTransaction(db, async (transaction) => {
+                  // Clear local tracking arrays in case of retry
+                  newTxs.length = 0;
+                  matchedTxIds = new Set();
+                  refreshedTxOwners = new Map();
+                  updatesMade = false;
+                  let cyclesProcessed = 0;
+                  const MAX_CYCLES = 60; // Safety limit (5 years monthly)
+                  let updatesNeeded = false;
+                  committedNextDue = null;
+                  committedPaymentsMade = null;
+                  committedDeactivate = false;
+                  const pendingTxSets = [];
+                  const pendingTxUpdates = [];
+                  const verifiedTxOwners = new Map();
 
-              const data = recDoc.data();
-              // If another device already updated nextDue, this will correctly abort
-              if (!data.active || !data.nextDue || today < data.nextDue) throw "already_triggered_or_inactive";
-              // Validate nextDue format — malformed strings crash getLocalIsoDateStr
-              // with RangeError, killing the entire for-loop and leaving other subs unprocessed
-              if (!/^\d{4}-\d{2}-\d{2}$/.test(data.nextDue)) throw "invalid_nextDue";
-              if (!data.amount || !isFinite(data.amount) || data.amount <= 0) throw "invalid_amount";
+                  if (isStale()) throw "stale_auth";
+                  if (!_txsLoaded) throw "txs_not_loaded";
 
-              let currentDue = data.nextDue;
-              let paymentsMade = data.paymentsMade || 0;
+                  const recRef = doc(db, 'users', runUid, 'recurring', rec.id);
+                  const recDoc = await transaction.get(recRef);
+                  if (isStale()) throw "stale_auth";
+                  if (!_txsLoaded) throw "txs_not_loaded";
+                  if (!recDoc.exists()) throw "not_found";
 
-              // ── Hoist loop-invariant computations ──
-              // These depend on data.freq / data.name / data.amount which don't change
-              // across while-loop iterations. Previously recomputed every cycle.
-              let wDays = 15;
-              if (data.freq === 'yearly') wDays = 60;
-              if (data.freq === 'weekly') wDays = 3;
-              if (data.freq === 'daily') wDays = 0;
-              if (data.freq === 'custom') wDays = Math.max(1, Math.floor((data.customDays || 1) / 2));
-              const _recNameLc = data.name ? data.name.trim().toLowerCase() : '';
-              const _allDataAmts = [Math.abs(data.amount), ...(data.altAmounts || []).map(a => Math.abs(a))];
-              // Build allTxs once, then push newTxs incrementally (was re-spreading entire txs array every iteration)
-              const allTxs = [...txs];
+                  const data = recDoc.data();
+                  // If another device already updated nextDue, or sub was archived/paused/switched to manual, abort
+                  if (data.archived === true || data.autoLog === false || !data.active || !data.nextDue || today < data.nextDue) throw "already_triggered_or_inactive";
+                  // Validate nextDue format — malformed strings crash getLocalIsoDateStr
+                  // with RangeError, killing the entire for-loop and leaving other subs unprocessed
+                  if (!/^\d{4}-\d{2}-\d{2}$/.test(data.nextDue)) throw "invalid_nextDue";
+                  if (!data.amount || !isFinite(data.amount) || data.amount <= 0) throw "invalid_amount";
 
-              while (currentDue <= today && cyclesProcessed < MAX_CYCLES) {
-                if (data.paymentsLimit && paymentsMade >= data.paymentsLimit) {
-                  updatesNeeded = true;
-                  break;
-                }
-                cyclesProcessed++;
+                  let currentDue = data.nextDue;
+                  let paymentsMade = data.paymentsMade || 0;
 
-                // Manual payment check window around currentDue
-                const dueD = new Date(currentDue + 'T00:00:00');
+                  // ── Hoist loop-invariant computations ──
+                  // These depend on data.freq / data.name / data.amount which don't change
+                  // across while-loop iterations. Previously recomputed every cycle.
+                  let wDays = 15;
+                  if (data.freq === 'yearly') wDays = 60;
+                  if (data.freq === 'weekly') wDays = 3;
+                  if (data.freq === 'daily') wDays = 0;
+                  if (data.freq === 'custom') wDays = Math.max(1, Math.floor((data.customDays || 1) / 2));
+                  const _recNameLc = data.name ? data.name.trim().toLowerCase() : '';
+                  const _allDataAmts = [Math.abs(data.amount), ...(data.altAmounts || []).map(a => Math.abs(a))];
+                  // Shallow-copy transactions so server-refreshed owner checks stay isolated per attempt
+                  const allTxs = txs.map(t => ({ ...t }));
 
-                const minDateObj = new Date(dueD);
-                minDateObj.setDate(minDateObj.getDate() - wDays);
-                const minD = getLocalIsoDateStr(minDateObj);
+                  const isEligibleCandidate = (t, minD, maxD) => {
+                    if (t.type !== data.type) return false;
+                    if (!t.desc || !_recNameLc) return false;
+                    const _txDescLc = t.desc.trim().toLowerCase();
+                    if (!_txDescLc) return false;
+                    if (!_allDataAmts.includes(Math.abs(t.amount))) return false;
+                    if (data.cat && t.cat && data.cat !== t.cat) return false;
+                    if (t.date < minD || t.date > maxD) return false;
+                    if (matchedTxIds.has(t.id)) return false;
+                    if (globallyMatchedTxIds.has(t.id)) return false;
+                    // Don't steal txs already linked to a different sub, and don't reuse
+                    // auto-generated txs from a different cycle date (e.g. 1-day custom interval)
+                    if (t._auto && (t.subId !== rec.id || t.date !== currentDue)) return false;
+                    if (t.subId && t.subId !== rec.id) return false;
+                    return true;
+                  };
 
-                const maxDateObj = new Date(dueD);
-                maxDateObj.setDate(maxDateObj.getDate() + wDays);
-                const maxDTarget = getLocalIsoDateStr(maxDateObj);
+                  const matchesExactDesc = (t) => !!t.desc && t.desc.trim().toLowerCase() === _recNameLc;
 
-                const nextDueAfterThis = computeNextDue(currentDue, data.freq, data.customDays, data.billingDay);
-
-                // If computeNextDue returns the same date (e.g. corrupted freq/customDays),
-                // break immediately. Without this, the loop creates MAX_CYCLES duplicate
-                // auto-transactions all dated on the same day.
-                if (nextDueAfterThis === currentDue) {
-                  console.warn(`checkAndTriggerRecurring: stall detected for "${data.name}" — nextDue stuck at ${currentDue}`);
-                  break;
-                }
-
-                const nextDueDForMax = new Date(nextDueAfterThis + 'T00:00:00');
-                nextDueDForMax.setDate(nextDueDForMax.getDate() - 1);
-                const maxDCappedByNext = getLocalIsoDateStr(nextDueDForMax);
-
-                let maxD = maxDTarget < maxDCappedByNext ? maxDTarget : maxDCappedByNext;
-                if (maxD > today) maxD = today;
-
-                const matchedTx = allTxs.find(t => {
-                  if (t.type !== data.type) return false;
-                  if (!t.desc) return false;
-                  // Exact match first, then fuzzy (contains) for names >= 4 chars
-                  const _txDescLc = t.desc.trim().toLowerCase();
-                  if (!_recNameLc || !_txDescLc) return false;
-                  if (_recNameLc !== _txDescLc) {
+                  const matchesFuzzyDesc = (t) => {
+                    if (!t.desc) return false;
+                    const _txDescLc = t.desc.trim().toLowerCase();
+                    if (!_recNameLc || !_txDescLc || _recNameLc === _txDescLc) return false;
                     if (_recNameLc.length < 4 || _txDescLc.length < 4 || !(_txDescLc.includes(_recNameLc) || _recNameLc.includes(_txDescLc))) return false;
                     // Length ratio guard: prevent short names from matching long descriptions
                     const shorter = Math.min(_recNameLc.length, _txDescLc.length);
                     const longer = Math.max(_recNameLc.length, _txDescLc.length);
-                    if (shorter / longer < 0.5) return false;
-                  }
-                  if (!_allDataAmts.includes(Math.abs(t.amount))) return false;
-                  if (data.cat && t.cat && data.cat !== t.cat) return false;
-                  if (t.date < minD || t.date > maxD) return false;
-                  if (matchedTxIds.has(t.id)) return false;
-                  if (globallyMatchedTxIds.has(t.id)) return false;
-                  // Don't steal txs already linked to a different sub
-                  if (t._auto && t.subId !== rec.id) return false;
-                  if (t.subId && t.subId !== rec.id) return false;
-                  return true;
-                });
-
-                if (!matchedTx) {
-                  const txId = uid();
-                  const txData = {
-                    type: data.type, mode: data.mode || 'online',
-                    desc: data.name, cat: data.cat || 'other',
-                    amount: Math.abs(data.amount), date: currentDue, _recurring: true, _auto: true, createdAt: Date.now(),
-                    subId: rec.id
+                    return shorter / longer >= 0.5;
                   };
-                  transaction.set(doc(db, 'users', userId, 'transactions', txId), txData);
 
-                  newTxs.push({ id: txId, ...txData });
-                  allTxs.push({ id: txId, ...txData }); // Keep allTxs in sync for subsequent iterations
-                  updatesNeeded = true;
-                  paymentsMade++;
-                } else {
-                  matchedTxIds.add(matchedTx.id);
-                  matchedCount++;
-                  // Tag the matched transaction with subId so it appears in subscription history
-                  if (!matchedTx.subId || matchedTx.subId !== rec.id || !matchedTx._recurring) {
-                    transaction.update(doc(db, 'users', userId, 'transactions', matchedTx.id), { _recurring: true, subId: rec.id });
+                  const findCandidateMatch = (minD, maxD) => {
+                    return allTxs.find(t => isEligibleCandidate(t, minD, maxD) && matchesExactDesc(t))
+                      || allTxs.find(t => isEligibleCandidate(t, minD, maxD) && matchesFuzzyDesc(t));
+                  };
+
+                  while (currentDue <= today && cyclesProcessed < MAX_CYCLES) {
+                    if (data.paymentsLimit && paymentsMade >= data.paymentsLimit) {
+                      updatesNeeded = true;
+                      break;
+                    }
+                    cyclesProcessed++;
+
+                    // Manual payment check window around currentDue
+                    const dueD = new Date(currentDue + 'T00:00:00');
+
+                    const minDateObj = new Date(dueD);
+                    minDateObj.setDate(minDateObj.getDate() - wDays);
+                    const minD = getLocalIsoDateStr(minDateObj);
+
+                    const maxDateObj = new Date(dueD);
+                    maxDateObj.setDate(maxDateObj.getDate() + wDays);
+                    const maxDTarget = getLocalIsoDateStr(maxDateObj);
+
+                    const nextDueAfterThis = computeNextDue(currentDue, data.freq, data.customDays, data.billingDay);
+
+                    // If computeNextDue returns the same date (e.g. corrupted freq/customDays),
+                    // break immediately. Without this, the loop creates MAX_CYCLES duplicate
+                    // auto-transactions all dated on the same day.
+                    if (nextDueAfterThis === currentDue) {
+                      console.warn(`checkAndTriggerRecurring: stall detected for "${data.name}" — nextDue stuck at ${currentDue}`);
+                      break;
+                    }
+
+                    const nextDueDForMax = new Date(nextDueAfterThis + 'T00:00:00');
+                    nextDueDForMax.setDate(nextDueDForMax.getDate() - 1);
+                    const maxDCappedByNext = getLocalIsoDateStr(nextDueDForMax);
+
+                    let maxD = maxDTarget < maxDCappedByNext ? maxDTarget : maxDCappedByNext;
+                    if (maxD > today) maxD = today;
+
+                    let matchedTx = null;
+                    while (true) {
+                      if (isStale()) throw "stale_auth";
+                      if (!_txsLoaded) throw "txs_not_loaded";
+                      const candidate = findCandidateMatch(minD, maxD);
+                      if (!candidate) break;
+
+                      let serverInfo = verifiedTxOwners.get(candidate.id);
+                      if (!serverInfo) {
+                        const txRef = doc(db, 'users', runUid, 'transactions', candidate.id);
+                        const txSnap = await transaction.get(txRef);
+                        if (isStale()) throw "stale_auth";
+                        if (!_txsLoaded) throw "txs_not_loaded";
+                        if (!txSnap.exists()) {
+                          serverInfo = { exists: false };
+                          const idx = allTxs.findIndex(x => x.id === candidate.id);
+                          if (idx !== -1) allTxs.splice(idx, 1);
+                          refreshedTxOwners.set(candidate.id, { deleted: true });
+                        } else {
+                          const sd = txSnap.data();
+                          serverInfo = { exists: true, data: sd };
+                          candidate.subId = sd.subId;
+                          candidate._recurring = !!sd._recurring;
+                          candidate._auto = !!sd._auto;
+                          if (typeof sd.date === 'string') candidate.date = sd.date;
+                          if (typeof sd.amount === 'number') candidate.amount = sd.amount;
+                          if (typeof sd.desc === 'string') candidate.desc = sd.desc;
+                          if (typeof sd.type === 'string') candidate.type = sd.type;
+                          if (sd.cat !== undefined) candidate.cat = sd.cat;
+                          refreshedTxOwners.set(candidate.id, {
+                            subId: sd.subId,
+                            _recurring: !!sd._recurring,
+                            _auto: !!sd._auto
+                          });
+                        }
+                        verifiedTxOwners.set(candidate.id, serverInfo);
+                      }
+
+                      if (!serverInfo.exists) continue;
+                      const sd = serverInfo.data;
+                      const ownerValid = !(sd._auto && (sd.subId !== rec.id || sd.date !== currentDue))
+                        && !(sd.subId && sd.subId !== rec.id);
+                      if (!ownerValid || !isEligibleCandidate(candidate, minD, maxD) || !(matchesExactDesc(candidate) || matchesFuzzyDesc(candidate))) {
+                        // Competing claim or stale local state rejected — reconsider this cycle with refreshed owner
+                        continue;
+                      }
+                      matchedTx = candidate;
+                      break;
+                    }
+
+                    if (!matchedTx) {
+                      const txId = uid();
+                      const txData = {
+                        type: data.type, mode: data.mode || 'online',
+                        desc: data.name, cat: data.cat || 'other',
+                        amount: Math.abs(data.amount), date: currentDue, _recurring: true, _auto: true, createdAt: Date.now(),
+                        subId: rec.id
+                      };
+                      pendingTxSets.push({ ref: doc(db, 'users', runUid, 'transactions', txId), data: txData });
+                      newTxs.push({ id: txId, ...txData });
+                      // Do NOT push generated txData into allTxs so a generated cycle payment
+                      // cannot be reused as payment for a subsequent cycle (e.g. 1-day custom interval).
+                      updatesNeeded = true;
+                      paymentsMade++;
+                    } else {
+                      matchedTxIds.add(matchedTx.id);
+                      // Tag the matched transaction with subId so it appears in subscription history
+                      if (!matchedTx.subId || matchedTx.subId !== rec.id || !matchedTx._recurring) {
+                        pendingTxUpdates.push({
+                          ref: doc(db, 'users', runUid, 'transactions', matchedTx.id),
+                          data: { _recurring: true, subId: rec.id }
+                        });
+                      }
+                      updatesNeeded = true;
+                      paymentsMade++;
+                    }
+
+                    currentDue = nextDueAfterThis;
                   }
-                  updatesNeeded = true;
-                  paymentsMade++;
-                }
 
-                currentDue = nextDueAfterThis;
-              }
-
-              if (updatesNeeded) {
-                // Update the recurring document's nextDue within the transaction
-                const recUpdate = { nextDue: currentDue };
-                committedNextDue = currentDue;
-                if (data.paymentsLimit) {
-                  recUpdate.paymentsMade = paymentsMade;
-                  committedPaymentsMade = paymentsMade;
-                  if (paymentsMade >= data.paymentsLimit) {
-                    recUpdate.active = false;
-                    committedDeactivate = true;
+                  if (updatesNeeded) {
+                    if (isStale()) throw "stale_auth";
+                    if (!_txsLoaded) throw "txs_not_loaded";
+                    pendingTxSets.forEach(({ ref, data: txData }) => transaction.set(ref, txData));
+                    pendingTxUpdates.forEach(({ ref, data: updData }) => transaction.update(ref, updData));
+                    // Update the recurring document's nextDue within the transaction
+                    const recUpdate = { nextDue: currentDue };
+                    committedNextDue = currentDue;
+                    if (data.paymentsLimit) {
+                      recUpdate.paymentsMade = paymentsMade;
+                      committedPaymentsMade = paymentsMade;
+                      if (paymentsMade >= data.paymentsLimit) {
+                        recUpdate.active = false;
+                        committedDeactivate = true;
+                      }
+                    }
+                    transaction.update(recRef, recUpdate);
+                    updatesMade = true;
                   }
-                }
-                transaction.update(recRef, recUpdate);
-                updatesMade = true;
-              }
-            });
-
-            // Optimistic UI updates (only happens if transaction succeeds)
-            if (updatesMade) {
-              setTimeout(() => _pendingRecUpdates.delete(rec.id), 10000); // Safety clear
-              if (committedNextDue) rec.nextDue = committedNextDue;
-              if (committedPaymentsMade !== null) rec.paymentsMade = committedPaymentsMade;
-              if (committedDeactivate) rec.active = false;
-              // Commit local matches to global pool to prevent stealing by subsequent subscriptions in this run
-              matchedTxIds.forEach(id => globallyMatchedTxIds.add(id));
-
-              // Optimistically tag matched existing transactions locally so subscription
-              // history panels update immediately without waiting for Firestore echo
-              if (matchedTxIds.size > 0) {
-                const opToken = ++_txOpSeq;
-                matchedTxIds.forEach(id => {
-                  const tx = txs.find(t => t.id === id);
-                  if (tx) {
-                    tx._recurring = true;
-                    tx.subId = rec.id;
-                  }
-                  // Register pending updates so echo snapshots don't wipe the tags
-                  _pendingTxUpdates.set(id, { _recurring: true, subId: rec.id });
-                  _pendingTxTokens.set(id, opToken);
-                  _sessionTaggedTxIds.add(id);
                 });
-                // Safety clear pending entries after 15s
-                setTimeout(() => {
-                  matchedTxIds.forEach(id => {
-                    if (_pendingTxTokens.get(id) === opToken) {
-                      _pendingTxUpdates.delete(id);
-                      _pendingTxTokens.delete(id);
+
+                if (isStale()) break;
+
+                // Apply refreshed server owners for any rejected candidates onto local txs
+                if (refreshedTxOwners.size > 0) {
+                  refreshedTxOwners.forEach((info, id) => {
+                    if (matchedTxIds.has(id) || _txWriteLocks.has(id) || _pendingTxUpdates.has(id)) return;
+                    if (info.deleted) {
+                      const idx = txs.findIndex(t => t.id === id);
+                      if (idx !== -1) txs.splice(idx, 1);
+                    } else {
+                      const tx = txs.find(t => t.id === id);
+                      if (tx) {
+                        if (info.subId !== undefined) tx.subId = info.subId;
+                        else delete tx.subId;
+                        tx._recurring = info._recurring;
+                        tx._auto = info._auto;
+                      }
                     }
                   });
-                }, 15000);
+                }
+
+                // Optimistic UI updates (only happens if transaction succeeds)
+                if (updatesMade) {
+                  setTimeout(() => { if (_authEpoch === runEpoch) _pendingRecUpdates.delete(rec.id); }, 10000); // Safety clear
+                  if (committedNextDue) rec.nextDue = committedNextDue;
+                  if (committedPaymentsMade !== null) rec.paymentsMade = committedPaymentsMade;
+                  if (committedDeactivate) rec.active = false;
+                  // Commit local matches to global pool to prevent stealing by subsequent subscriptions in this run
+                  matchedTxIds.forEach(id => globallyMatchedTxIds.add(id));
+                  matchedCount += matchedTxIds.size;
+
+                  // Optimistically tag matched existing transactions locally so subscription
+                  // history panels update immediately without waiting for Firestore echo
+                  if (matchedTxIds.size > 0) {
+                    const opToken = ++_txOpSeq;
+                    matchedTxIds.forEach(id => {
+                      const tx = txs.find(t => t.id === id);
+                      if (tx) {
+                        tx._recurring = true;
+                        tx.subId = rec.id;
+                      }
+                      // Register pending updates so echo snapshots don't wipe the tags
+                      _pendingTxUpdates.set(id, { _recurring: true, subId: rec.id });
+                      _pendingTxTokens.set(id, opToken);
+                      _sessionTaggedTxIds.add(id);
+                    });
+                    // Safety clear pending entries after 15s
+                    setTimeout(() => {
+                      if (_authEpoch !== runEpoch) return;
+                      matchedTxIds.forEach(id => {
+                        if (_pendingTxTokens.get(id) === opToken) {
+                          _pendingTxUpdates.delete(id);
+                          _pendingTxTokens.delete(id);
+                        }
+                      });
+                    }, 15000);
+                  }
+
+                  // Only run optimistics and log if we generated new transactions
+                  if (newTxs.length > 0) {
+                    triggeredCount += newTxs.length;
+                    newTxs.forEach(t => txs.unshift(t));
+                    descCache = null;
+                    // Sort txs array again since dates might be mixed
+                    txs.sort((a, b) => {
+                      const dDiff = b.date.localeCompare(a.date);
+                      return dDiff !== 0 ? dDiff : ((b.createdAt || 0) - (a.createdAt || 0));
+                    });
+
+                    const sortedDates = newTxs.map(t => t.date).sort();
+                    const minDt = sortedDates[0];
+                    const maxDt = sortedDates[sortedDates.length - 1];
+                    let dRange = minDt === maxDt ? fmtDt(minDt) : `${fmtDt(minDt)} to ${fmtDt(maxDt)}`;
+
+                    writeLog('ADD', { desc: newTxs.length > 1 ? `${rec.name} (Auto Catch-up)` : rec.name, amt: Math.abs(rec.amount) * newTxs.length, type: rec.type, isAuto: true, dateRange: dRange }, rec.type);
+                  }
+
+                  // Re-render if any matches or new txs were processed
+                  if (matchedTxIds.size > 0 || newTxs.length > 0) {
+                    debouncedRender();
+                  }
+                } else {
+                  _pendingRecUpdates.delete(rec.id);
+                }
+              } catch (e) {
+                if (!isStale()) _pendingRecUpdates.delete(rec.id);
+                if (e !== "already_triggered_or_inactive" && e !== "not_found" && e !== "invalid_nextDue" && e !== "invalid_amount" && e !== "stale_auth" && e !== "txs_not_loaded") {
+                  console.error('Failed to process recurring catch-up for:', rec.name, e);
+                  if (e?.code !== 'permission-denied') {
+                    hasRetryableFailure = true;
+                  }
+                }
+                if (e === "stale_auth") break;
+              } finally {
+                if (!isStale()) triggeringRecs.delete(rec.id);
               }
+            }
 
-              // Only run optimistics and log if we generated new transactions
-              if (newTxs.length > 0) {
-                triggeredCount += newTxs.length;
-                newTxs.forEach(t => txs.unshift(t));
-                descCache = null;
-                // Sort txs array again since dates might be mixed
-                txs.sort((a, b) => {
-                  const dDiff = b.date.localeCompare(a.date);
-                  return dDiff !== 0 ? dDiff : ((b.createdAt || 0) - (a.createdAt || 0));
-                });
-
-                const sortedDates = newTxs.map(t => t.date).sort();
-                const minDt = sortedDates[0];
-                const maxDt = sortedDates[sortedDates.length - 1];
-                let dRange = minDt === maxDt ? fmtDt(minDt) : `${fmtDt(minDt)} to ${fmtDt(maxDt)}`;
-
-                writeLog('ADD', { desc: newTxs.length > 1 ? `${rec.name} (Auto Catch-up)` : rec.name, amt: Math.abs(rec.amount) * newTxs.length, type: rec.type, isAuto: true, dateRange: dRange }, rec.type);
-              }
-
-              // Re-render if any matches or new txs were processed
-              if (matchedTxIds.size > 0 || newTxs.length > 0) {
-                debouncedRender();
-              }
+            if (isStale()) break;
+            if (triggeredCount > 0 || matchedCount > 0) {
+              let toastMsg = '✓ Auto-recurring: ';
+              const parts = [];
+              if (triggeredCount > 0) parts.push(`${triggeredCount} transaction${triggeredCount > 1 ? 's' : ''} added`);
+              if (matchedCount > 0) parts.push(`${matchedCount} existing payment${matchedCount > 1 ? 's' : ''} matched`);
+              toastMsg += parts.join(', ');
+              showToast(toastMsg, 'ok');
+            }
+            if (hasRetryableFailure) {
+              _recCatchUpDone = false;
             } else {
-              _pendingRecUpdates.delete(rec.id);
+              _recCatchUpDone = true;
+              _recCatchUpRetryCount = 0;
             }
-          } catch (e) {
-            _pendingRecUpdates.delete(rec.id);
-            if (e !== "already_triggered_or_inactive" && e !== "not_found" && e !== "invalid_nextDue" && e !== "invalid_amount") {
-              console.error('Failed to process recurring catch-up for:', rec.name, e);
-            }
-          } finally {
-            triggeringRecs.delete(rec.id);
+          } while (_recCatchUpPending && !isStale());
+
+          if (!isStale() && hasRetryableFailure && navigator.onLine && _recCatchUpRetryCount < 3) {
+            _recCatchUpRetryCount++;
+            const delayMs = 1000 * _recCatchUpRetryCount;
+            if (_recCatchUpRetryTimer) clearTimeout(_recCatchUpRetryTimer);
+            _recCatchUpRetryTimer = setTimeout(() => {
+              _recCatchUpRetryTimer = null;
+              if (_authEpoch !== runEpoch || userId !== runUid || !navigator.onLine || !_txsLoaded || _recCatchUpDone || _recCatchUpRunning) return;
+              _recCatchUpDone = true;
+              checkAndTriggerRecurring().then(() => {
+                if (_authEpoch !== runEpoch || userId !== runUid) return;
+                if (_recCatchUpDone && !_earlyPayDone) {
+                  detectEarlyPayments().then((matched) => {
+                    if (_authEpoch === runEpoch && userId === runUid && !matched) _earlyPayDone = true;
+                  });
+                }
+              }).catch(err => console.error('checkAndTriggerRecurring (retry) failed:', err));
+            }, delayMs);
+          }
+        } finally {
+          if (!isStale() && _recCatchUpToken === runToken) {
+            _recCatchUpRunning = false;
+            _recCatchUpPending = false;
+            _recCatchUpPromise = null;
           }
         }
-
-        if (triggeredCount > 0 || matchedCount > 0) {
-          let toastMsg = '✓ Auto-recurring: ';
-          const parts = [];
-          if (triggeredCount > 0) parts.push(`${triggeredCount} transaction${triggeredCount > 1 ? 's' : ''} added`);
-          if (matchedCount > 0) parts.push(`${matchedCount} existing payment${matchedCount > 1 ? 's' : ''} matched`);
-          toastMsg += parts.join(', ');
-          showToast(toastMsg, 'ok');
-        }
-      } finally {
-        _recCatchUpRunning = false;
-        if (_recCatchUpPending) {
-          _recCatchUpPending = false;
-          await checkAndTriggerRecurring();
-        }
-      }
+      })();
+      _recCatchUpPromise = runPromise;
+      return runPromise;
     }
 
     // ── Early-payment detection for subscriptions whose nextDue is still in the future ──
@@ -9840,13 +10196,17 @@
     const _sessionEarlyPayRecs = new Set(); // Tracks recs already handled — prevents re-processing on echo snapshots
     async function detectEarlyPayments() {
       if (_earlyPayRunning) return false; // Re-entrancy guard (mirrors tagPastSubscriptions pattern)
-      if (!userId || !recurringList || !recurringList.length || !txs || !txs.length) return false;
+      if (!userId || !_txsLoaded || !recurringList || !recurringList.length || !txs || !txs.length) return false;
       _earlyPayRunning = true;
+      const runEpoch = _authEpoch;
+      const runUid = userId;
+      const isStale = () => _authEpoch !== runEpoch || userId !== runUid;
       const today = getTodayStr();
       let anyMatched = false;
       try {
 
-        for (const rec of recurringList) {
+        for (const rec of [...recurringList]) {
+          if (isStale()) break;
           // Only consider active subs whose nextDue is still in the future
           if (rec.archived) continue; // Archived subs never get early-payment detection
           if (!rec.active || !rec.nextDue || rec.nextDue <= today) continue;
@@ -9921,9 +10281,10 @@
           _sessionEarlyPayRecs.add(rec.id + ':' + rec.nextDue);
           anyMatched = true;
           try {
+            if (isStale()) break;
             const newNextDue = computeNextDue(rec.nextDue, rec.freq, rec.customDays, rec.billingDay);
-            const recRef = doc(db, 'users', userId, 'recurring', rec.id);
-            const txRef = doc(db, 'users', userId, 'transactions', matchedTx.id);
+            const recRef = doc(db, 'users', runUid, 'recurring', rec.id);
+            const txRef = doc(db, 'users', runUid, 'transactions', matchedTx.id);
             // Register recurring echo marker BEFORE commit so the recurring onSnapshot
             // recognizes this as our own write and doesn't reset session flags
             _pendingRecUpdates.add(rec.id);
@@ -9933,6 +10294,7 @@
             _pendingTxTokens.set(matchedTx.id, opToken);
             _sessionTaggedTxIds.add(matchedTx.id);
             setTimeout(() => {
+              if (_authEpoch !== runEpoch) return;
               if (_pendingTxTokens.get(matchedTx.id) === opToken) {
                 _pendingTxUpdates.delete(matchedTx.id);
                 _pendingTxTokens.delete(matchedTx.id);
@@ -9950,6 +10312,7 @@
             batch.update(recRef, recUpdate);
             batch.update(txRef, { _recurring: true, subId: rec.id });
             await batch.commit();
+            if (isStale()) break;
 
             // Optimistic local update — only mutate after commit succeeds
             rec.nextDue = newNextDue;
@@ -9966,9 +10329,10 @@
           } catch (e) {
             console.error('Early payment detection failed for:', rec.name, e);
           } finally {
-            _earlyPayProcessing.delete(rec.id);
+            if (!isStale()) _earlyPayProcessing.delete(rec.id);
           }
         }
+        if (isStale()) return false;
         // Re-render subscription cards and update due-soon banner (only if we actually found an early payment)
         if (anyMatched) {
           renderRecurring();
@@ -9979,7 +10343,7 @@
         console.error('detectEarlyPayments failed:', e);
         return false;
       } finally {
-        _earlyPayRunning = false;
+        if (!isStale()) _earlyPayRunning = false;
       }
     }
 
@@ -10339,6 +10703,7 @@
       const pendingLinkIds = new Map(); // txId -> merged data from syncQueue
       if (typeof syncQueue !== 'undefined') {
         syncQueue.forEach(q => {
+          if (q.uid !== userId) return;
           if (q.col === 'transactions' && (q.op === 'setDoc' || q.op === 'updateDoc') && q.data) {
             const existing = pendingLinkIds.get(q.id) || {};
             pendingLinkIds.set(q.id, { ...existing, ...q.data });
@@ -10397,6 +10762,8 @@
       // preserves the tags — prevents the flickering appear/disappear cycle.
       const untagged = subTxs.filter(t => (!t._recurring || t.subId !== recId) && !_txWriteLocks.has(t.id) && !_pendingTxUpdates.has(t.id));
       if (untagged.length && userId) {
+        const opUid = userId;
+        const opEpoch = _authEpoch;
         const opToken = ++_txOpSeq;
         // Pre-register all pending updates + session markers BEFORE commit
         untagged.forEach(t => {
@@ -10409,6 +10776,7 @@
         });
         // Safety clear pending entries after 15s
         setTimeout(() => {
+          if (_authEpoch !== opEpoch) return;
           untagged.forEach(t => {
             if (_pendingTxTokens.get(t.id) === opToken) {
               _pendingTxUpdates.delete(t.id);
@@ -10419,11 +10787,12 @@
         (async () => {
           try {
             for (let i = 0; i < untagged.length; i += 450) {
+              if (_authEpoch !== opEpoch || userId !== opUid) break;
               const chunk = untagged.slice(i, i + 450).filter(t => !_txWriteLocks.has(t.id));
               if (!chunk.length) continue;
 
               const promises = chunk.map(t => {
-                return updateDoc(doc(db, 'users', userId, 'transactions', t.id), { _recurring: true, subId: recId })
+                return updateDoc(doc(db, 'users', opUid, 'transactions', t.id), { _recurring: true, subId: recId })
                   .catch(e => {
                     console.warn(`History auto-tag failed for ${t.id}:`, e);
                     throw e;
@@ -10626,6 +10995,9 @@
     let _saveRecBusy = false;
     async function saveRecurringMod() {
       if (_saveRecBusy) return;
+      if (!userId) { showToast('Sign in to save subscriptions', 'er'); return; }
+      const opUid = userId;
+      const opEpoch = _authEpoch;
       _saveRecBusy = true;
       const _recSaveBtn = document.getElementById('recurringModSaveBtn');
       if (_recSaveBtn) _recSaveBtn.disabled = true;
@@ -10687,16 +11059,18 @@
           }
           if (!changed) return; // No actual changes made, skip the network call and toast
           try {
-            await setDoc(doc(db, 'users', userId, 'recurring', recId), data, { merge: true });
+            await setDoc(doc(db, 'users', opUid, 'recurring', recId), data, { merge: true });
             saved = true;
           } catch (e) {
-            queueFailedSync('setDoc', 'recurring', recId, data, true);
-            const localIdx = recurringList.findIndex(r => r.id === recId);
-            if (localIdx !== -1) recurringList[localIdx] = { ...recurringList[localIdx], ...data };
-            renderRecurring();
+            queueFailedSync('setDoc', 'recurring', recId, data, true, false, opUid);
+            if (userId === opUid && _authEpoch === opEpoch) {
+              const localIdx = recurringList.findIndex(r => r.id === recId);
+              if (localIdx !== -1) recurringList[localIdx] = { ...recurringList[localIdx], ...data };
+              renderRecurring();
+            }
             saved = true;
           }
-          if (saved) {
+          if (saved && userId === opUid && _authEpoch === opEpoch) {
             showToast(navigator.onLine ? 'Subscription updated' : 'Saved offline. Will sync when connected.', 'ok');
             if (changed) writeLog('EDIT', { desc: data.name, isRecEdit: true });
           }
@@ -10706,16 +11080,18 @@
           data.paymentsMade = 0;
           const id = uid();
           try {
-            await setDoc(doc(db, 'users', userId, 'recurring', id), data);
+            await setDoc(doc(db, 'users', opUid, 'recurring', id), data);
             saved = true;
           } catch (e) {
-            queueFailedSync('setDoc', 'recurring', id, data);
-            recurringList.push({ id, ...data });
-            recurringList.sort((a, b) => (a.nextDue || '').localeCompare(b.nextDue || ''));
-            renderRecurring();
+            queueFailedSync('setDoc', 'recurring', id, data, false, false, opUid);
+            if (userId === opUid && _authEpoch === opEpoch) {
+              recurringList.push({ id, ...data });
+              recurringList.sort((a, b) => (a.nextDue || '').localeCompare(b.nextDue || ''));
+              renderRecurring();
+            }
             saved = true;
           }
-          if (saved) {
+          if (saved && userId === opUid && _authEpoch === opEpoch) {
             showToast(navigator.onLine ? 'Subscription created' : 'Saved offline. Will sync when connected.', 'ok');
             writeLog('ADD', { desc: name, isNewRec: true }, currentRecType);
           }
@@ -10726,16 +11102,21 @@
         // Reset ALL matching flags so next render cycle re-runs matchers
         // with the updated amounts and subscription data, including
         // tagPastSubscriptions which catches secondary/alt amount matches.
-        _earlyPayDone = false;
-        _recCatchUpDone = false;
-        _tagPastDone = false;
-        _sessionEarlyPayRecs.clear();
-        debouncedRender();
+        if (userId === opUid && _authEpoch === opEpoch) {
+          _earlyPayDone = false;
+          _recCatchUpDone = false;
+          _tagPastDone = false;
+          _recCatchUpRetryCount = 0;
+          _sessionEarlyPayRecs.clear();
+          debouncedRender();
+        }
       }
     }
 
     async function toggleRecurringActive(id, active) {
       if (!userId) return;
+      const opUid = userId;
+      const opEpoch = _authEpoch;
       const rec = recurringList.find(r => r.id === id);
       const updateData = { active };
       try {
@@ -10799,15 +11180,17 @@
       }
       let saved = false;
       try {
-        await setDoc(doc(db, 'users', userId, 'recurring', id), updateData, { merge: true });
+        await setDoc(doc(db, 'users', opUid, 'recurring', id), updateData, { merge: true });
         saved = true;
       } catch (e) {
-        queueFailedSync('setDoc', 'recurring', id, updateData, true);
-        if (rec) Object.assign(rec, updateData);
-        renderRecurring();
+        queueFailedSync('setDoc', 'recurring', id, updateData, true, false, opUid);
+        if (userId === opUid && _authEpoch === opEpoch) {
+          if (rec) Object.assign(rec, updateData);
+          renderRecurring();
+        }
         saved = true;
       }
-      if (saved) {
+      if (saved && userId === opUid && _authEpoch === opEpoch) {
         showToast(navigator.onLine ? (active ? 'Subscription resumed' : 'Subscription paused') : 'Saved offline. Will sync when connected.', 'ok');
         if (rec) writeLog('UPDATE', { desc: rec.name, isRecPauseToggle: true, active }, rec.type);
         // Reset ALL matching flags so the catch-up pipeline re-runs for the
@@ -10829,20 +11212,24 @@
 
     async function deleteRecurring(id) {
       if (!userId) return;
+      const opUid = userId;
+      const opEpoch = _authEpoch;
       const rec = recurringList.find(r => r.id === id);
       let saved = false;
       try {
-        await deleteDoc(doc(db, 'users', userId, 'recurring', id));
+        await deleteDoc(doc(db, 'users', opUid, 'recurring', id));
         saved = true;
       } catch (e) {
-        queueFailedSync('deleteDoc', 'recurring', id, null);
-        recurringList = recurringList.filter(r => r.id !== id);
-        _openSubHistPanels.delete(id);
-        _subHistLastHtml.delete(id);
-        renderRecurring();
+        queueFailedSync('deleteDoc', 'recurring', id, null, false, false, opUid);
+        if (userId === opUid && _authEpoch === opEpoch) {
+          recurringList = recurringList.filter(r => r.id !== id);
+          _openSubHistPanels.delete(id);
+          _subHistLastHtml.delete(id);
+          renderRecurring();
+        }
         saved = true;
       }
-      if (saved) {
+      if (saved && userId === opUid && _authEpoch === opEpoch) {
         _openSubHistPanels.delete(id);
         _subHistLastHtml.delete(id);
         showToast(navigator.onLine ? 'Subscription deleted' : 'Saved offline. Will sync when connected.', 'ok');
@@ -10864,24 +11251,32 @@
 
     async function archiveRecurring(id) {
       if (!userId) return;
+      const opUid = userId;
+      const opEpoch = _authEpoch;
       const rec = recurringList.find(r => r.id === id);
       if (!rec) return;
       const updateData = { archived: true };
       try {
-        await setDoc(doc(db, 'users', userId, 'recurring', id), updateData, { merge: true });
+        await setDoc(doc(db, 'users', opUid, 'recurring', id), updateData, { merge: true });
       } catch (e) {
-        queueFailedSync('setDoc', 'recurring', id, updateData, true);
-        if (rec) Object.assign(rec, updateData);
-        renderRecurring();
+        queueFailedSync('setDoc', 'recurring', id, updateData, true, false, opUid);
+        if (userId === opUid && _authEpoch === opEpoch) {
+          if (rec) Object.assign(rec, updateData);
+          renderRecurring();
+        }
       }
-      showToast('Subscription archived. Past transactions remain tagged.', 'ok');
-      if (rec) writeLog('UPDATE', { desc: rec.name, isRecArchive: true }, rec.type);
-      debouncedRender();
+      if (userId === opUid && _authEpoch === opEpoch) {
+        showToast('Subscription archived. Past transactions remain tagged.', 'ok');
+        if (rec) writeLog('UPDATE', { desc: rec.name, isRecArchive: true }, rec.type);
+        debouncedRender();
+      }
     }
 
     // ── Restore archived subscription ──
     async function restoreRecurring(id) {
       if (!userId) return;
+      const opUid = userId;
+      const opEpoch = _authEpoch;
       const rec = recurringList.find(r => r.id === id);
       if (!rec) return;
       // Forward-step nextDue to future (same logic as pause→resume) to avoid catch-up flood
@@ -10929,20 +11324,24 @@
       }
       const updateData = { archived: deleteField(), nextDue: newNextDue };
       try {
-        await setDoc(doc(db, 'users', userId, 'recurring', id), updateData, { merge: true });
+        await setDoc(doc(db, 'users', opUid, 'recurring', id), updateData, { merge: true });
       } catch (e) {
-        queueFailedSync('setDoc', 'recurring', id, { archived: false, nextDue: newNextDue }, true);
-        if (rec) { delete rec.archived; rec.nextDue = newNextDue; }
-        renderRecurring();
+        queueFailedSync('setDoc', 'recurring', id, { archived: false, nextDue: newNextDue }, true, false, opUid);
+        if (userId === opUid && _authEpoch === opEpoch) {
+          if (rec) { delete rec.archived; rec.nextDue = newNextDue; }
+          renderRecurring();
+        }
       }
-      showToast('Subscription restored.', 'ok');
-      if (rec) writeLog('UPDATE', { desc: rec.name, isRecRestore: true }, rec.type);
-      _showingArchivedSubs = false;
-      _recCatchUpDone = false;
-      _earlyPayDone = false;
-      _tagPastDone = false;
-      _sessionEarlyPayRecs.clear();
-      debouncedRender();
+      if (userId === opUid && _authEpoch === opEpoch) {
+        showToast('Subscription restored.', 'ok');
+        if (rec) writeLog('UPDATE', { desc: rec.name, isRecRestore: true }, rec.type);
+        _showingArchivedSubs = false;
+        _recCatchUpDone = false;
+        _earlyPayDone = false;
+        _tagPastDone = false;
+        _sessionEarlyPayRecs.clear();
+        debouncedRender();
+      }
     }
 
     // ── Delete Permanently (two-step: detach txs first, then delete doc) ──
@@ -10978,6 +11377,8 @@
 
     async function deletePermanently(id) {
       if (!userId) return;
+      const opUid = userId;
+      const opEpoch = _authEpoch;
       const rec = recurringList.find(r => r.id === id);
 
       // Step 1: detach linked transactions — keep _recurring flag, remove subId only
@@ -10985,37 +11386,46 @@
       if (linked.length) {
         try {
           for (let i = 0; i < linked.length; i += 450) {
+            if (userId !== opUid || _authEpoch !== opEpoch) return;
             const batch = writeBatch(db);
             linked.slice(i, i + 450).forEach(t => {
-              batch.update(doc(db, 'users', userId, 'transactions', t.id), { subId: deleteField() });
+              batch.update(doc(db, 'users', opUid, 'transactions', t.id), { subId: deleteField() });
               // _recurring is intentionally NOT touched — keeps the subscription tag visible
             });
             await batch.commit();
           }
+          if (userId !== opUid || _authEpoch !== opEpoch) return;
           // Reflect detachment locally only after all batches succeed
           linked.forEach(t => { delete t.subId; });
         } catch (e) {
           console.error('Failed to detach transactions before permanent delete:', e);
-          showToast('Failed to detach transactions. Sub stays archived — try again later.', 'er');
+          if (userId === opUid && _authEpoch === opEpoch) {
+            showToast('Failed to detach transactions. Sub stays archived — try again later.', 'er');
+          }
           return; // Abort — do NOT delete the recurring doc with dangling subId refs
         }
       }
 
+      if (userId !== opUid || _authEpoch !== opEpoch) return;
       // Step 2: only now delete the recurring doc (ordering is critical)
       try {
-        await deleteDoc(doc(db, 'users', userId, 'recurring', id));
+        await deleteDoc(doc(db, 'users', opUid, 'recurring', id));
       } catch (e) {
-        queueFailedSync('deleteDoc', 'recurring', id, null);
-        recurringList = recurringList.filter(r => r.id !== id);
+        queueFailedSync('deleteDoc', 'recurring', id, null, false, false, opUid);
+        if (userId === opUid && _authEpoch === opEpoch) {
+          recurringList = recurringList.filter(r => r.id !== id);
+          _openSubHistPanels.delete(id);
+          _subHistLastHtml.delete(id);
+          renderRecurring();
+        }
+      }
+      if (userId === opUid && _authEpoch === opEpoch) {
         _openSubHistPanels.delete(id);
         _subHistLastHtml.delete(id);
-        renderRecurring();
+        showToast('Subscription permanently deleted. Past transactions remain tagged.', 'ok');
+        if (rec) writeLog('DELETE', { desc: rec.name, isDelRecPermanent: true }, rec.type);
+        debouncedRender();
       }
-      _openSubHistPanels.delete(id);
-      _subHistLastHtml.delete(id);
-      showToast('Subscription permanently deleted. Past transactions remain tagged.', 'ok');
-      if (rec) writeLog('DELETE', { desc: rec.name, isDelRecPermanent: true }, rec.type);
-      debouncedRender();
     }
 
     // ── Toggle between Active and Archived view ──
@@ -13636,14 +14046,18 @@
     async function _doMarkAsPaid(recId) {
       // _markingPaid was already added by markAsPaid() before showing the modal.
       // No need to add again; just proceed. The finally{} below will always clean up.
+      const opEpoch = _authEpoch;
+      const opUid = userId;
+      const isStale = () => !opUid || _authEpoch !== opEpoch || userId !== opUid;
       try {
+        if (isStale()) return;
         const rec = recurringList.find(r => r.id === recId);
         if (!rec) { showToast('Subscription not found', 'er'); return; }
         if (!rec.nextDue) { showToast('No due date set', 'er'); return; }
 
         const today = getTodayStr();
-        const txRef = doc(db, 'users', userId, 'transactions', uid());
-        const recRef = doc(db, 'users', userId, 'recurring', recId);
+        const txRef = doc(db, 'users', opUid, 'transactions', uid());
+        const recRef = doc(db, 'users', opUid, 'recurring', recId);
 
         // Capture these outside the transaction so they're not re-evaluated on retries
         let committedNextDue = null;
@@ -13652,7 +14066,9 @@
         let committedName = rec.name;
 
         await runTransaction(db, async (transaction) => {
+          if (isStale()) throw 'stale_auth';
           const recDoc = await transaction.get(recRef);
+          if (isStale()) throw 'stale_auth';
           if (!recDoc.exists()) throw 'not_found';
           const data = recDoc.data();
           if (data.autoLog !== false) throw 'not_manual';
@@ -13685,6 +14101,7 @@
           transaction.update(recRef, recUpdate);
         });
 
+        if (isStale()) return;
         // IMPORTANT: mutate side-effect Set AFTER the transaction commits, not inside callback
         _pendingRecUpdates.add(recId);
 
@@ -13714,6 +14131,7 @@
         renderRecurring();
         if (typeof checkUpcomingBills === 'function') checkUpcomingBills();
       } catch (e) {
+        if (e === 'stale_auth' || isStale()) return;
         if (e === 'not_manual') {
           // B7 FIX: Surface this clearly — sub was switched to auto-log between render and click.
           showToast('This subscription now auto-logs \u2014 no manual action needed.', 'ok');
@@ -13726,7 +14144,7 @@
           showToast('Failed to log payment', 'er');
         }
       } finally {
-        _markingPaid.delete(recId);
+        if (!isStale()) _markingPaid.delete(recId);
       }
     }
 
@@ -14570,8 +14988,11 @@
     function loadDebtLogsFromCloud() {
       if (!userId || typeof collection === 'undefined' || typeof query === 'undefined' || typeof orderBy === 'undefined' || typeof limit === 'undefined') return;
       if (_unsubDebtLogs) _unsubDebtLogs();
-      const q = query(collection(db, 'users', userId, 'debt_activities'), orderBy('ts', 'desc'), limit(DEBT_ACTIVITY_LOG_LIMIT));
+      const listenerEpoch = _authEpoch;
+      const listenerUid = userId;
+      const q = query(collection(db, 'users', listenerUid, 'debt_activities'), orderBy('ts', 'desc'), limit(DEBT_ACTIVITY_LOG_LIMIT));
       _unsubDebtLogs = onSnapshot(q, snap => {
+        if (_authEpoch !== listenerEpoch || userId !== listenerUid) return;
         const cloudLogs = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
         const cloudIds = new Set(cloudLogs.map(x => x.id));
         const localOnly = debtActivityLogs.filter(x => x && x._localOnly && !cloudIds.has(x.id));
@@ -14637,14 +15058,15 @@
       }
 
       if (userId && typeof doc !== 'undefined' && typeof setDoc !== 'undefined') {
-        setDoc(doc(db, 'users', userId, 'debt_activities', entry.id), entry).catch(err => {
+        const opUid = userId;
+        setDoc(doc(db, 'users', opUid, 'debt_activities', entry.id), entry).catch(err => {
           const code = err?.code || '';
           if (code === 'permission-denied') {
             entry._localOnly = true;
             saveDebtLogsLocal();
             console.warn('[Debt] debt_activities permission denied — saved locally until Firestore rules are deployed.');
           } else if (typeof queueFailedSync === 'function') {
-            queueFailedSync('setDoc', 'debt_activities', entry.id, entry, false, true);
+            queueFailedSync('setDoc', 'debt_activities', entry.id, entry, false, true, opUid);
           }
         });
       } else {
@@ -14656,9 +15078,12 @@
 
     function loadDebtFromCloud() {
       if (!userId || typeof collection === 'undefined') return;
+      const listenerEpoch = _authEpoch;
+      const listenerUid = userId;
       if (_unsubDebtPersons) _unsubDebtPersons();
-      const persRef = collection(db, 'users', userId, 'debt_persons');
+      const persRef = collection(db, 'users', listenerUid, 'debt_persons');
       _unsubDebtPersons = onSnapshot(persRef, snap => {
+        if (_authEpoch !== listenerEpoch || userId !== listenerUid) return;
         debtPersons = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
         saveDebtLocal();
         refreshDebtViews();
@@ -14667,8 +15092,9 @@
         console.warn('Debt persons snapshot error:', err);
       });
       if (_unsubDebtRecords) _unsubDebtRecords();
-      const recRef = collection(db, 'users', userId, 'debt_records');
+      const recRef = collection(db, 'users', listenerUid, 'debt_records');
       _unsubDebtRecords = onSnapshot(recRef, snap => {
+        if (_authEpoch !== listenerEpoch || userId !== listenerUid) return;
         debtRecords = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
         saveDebtLocal();
         refreshDebtViews();
@@ -14699,52 +15125,56 @@
     }
 
     async function syncDebtPersonCloud(person) {
+      const opUid = userId;
       try {
         await saveDebtPersonCloud(person);
         return true;
       } catch (err) {
         console.warn('[Debt] Cloud save person failed:', err);
-        if (userId && typeof queueFailedSync === 'function') {
-          queueFailedSync('setDoc', 'debt_persons', person.id, person, false, true);
+        if (opUid && typeof queueFailedSync === 'function') {
+          queueFailedSync('setDoc', 'debt_persons', person.id, person, false, true, opUid);
         }
         return false;
       }
     }
 
     async function syncDebtRecordCloud(record) {
+      const opUid = userId;
       try {
         await saveDebtRecordCloud(record);
         return true;
       } catch (err) {
         console.warn('[Debt] Cloud save record failed:', err);
-        if (userId && typeof queueFailedSync === 'function') {
-          queueFailedSync('setDoc', 'debt_records', record.id, record, false, true);
+        if (opUid && typeof queueFailedSync === 'function') {
+          queueFailedSync('setDoc', 'debt_records', record.id, record, false, true, opUid);
         }
         return false;
       }
     }
 
     async function removeDebtPersonCloud(id) {
+      const opUid = userId;
       try {
         await deleteDebtPersonCloud(id);
         return true;
       } catch (err) {
         console.warn('[Debt] Cloud delete person failed:', err);
-        if (userId && typeof queueFailedSync === 'function') {
-          queueFailedSync('deleteDoc', 'debt_persons', id, null, false, true);
+        if (opUid && typeof queueFailedSync === 'function') {
+          queueFailedSync('deleteDoc', 'debt_persons', id, null, false, true, opUid);
         }
         return false;
       }
     }
 
     async function removeDebtRecordCloud(id) {
+      const opUid = userId;
       try {
         await deleteDebtRecordCloud(id);
         return true;
       } catch (err) {
         console.warn('[Debt] Cloud delete record failed:', err);
-        if (userId && typeof queueFailedSync === 'function') {
-          queueFailedSync('deleteDoc', 'debt_records', id, null, false, true);
+        if (opUid && typeof queueFailedSync === 'function') {
+          queueFailedSync('deleteDoc', 'debt_records', id, null, false, true, opUid);
         }
         return false;
       }
@@ -16152,9 +16582,10 @@
             if (typeof writeLog === 'function') {
               writeLog('ADD', { desc: fluxTx.desc, amt, cat: fluxTx.cat, date: fluxTx.date, mode: fluxTx.mode, type: txDir, eventId: '', receipts: 0 }, txDir);
             }
-            setDoc(doc(db, 'users', userId, 'transactions', txId), fluxTx).catch(() => {
+            const opUid = userId;
+            setDoc(doc(db, 'users', opUid, 'transactions', txId), fluxTx).catch(() => {
               if (typeof queueFailedSync === 'function') {
-                queueFailedSync('setDoc', 'transactions', txId, fluxTx, false, true);
+                queueFailedSync('setDoc', 'transactions', txId, fluxTx, false, true, opUid);
               }
             });
           } else {
@@ -16741,13 +17172,14 @@
         return;
       }
 
+      const opUid = userId;
       const idArr = Array.from(ids);
       const runBatchDeletes = async () => {
         try {
           for (let i = 0; i < idArr.length; i += 400) {
             const batch = writeBatch(db);
             idArr.slice(i, i + 400).forEach(id => {
-              batch.delete(doc(db, 'users', userId, 'debt_activities', id));
+              batch.delete(doc(db, 'users', opUid, 'debt_activities', id));
             });
             await batch.commit();
           }
@@ -16756,7 +17188,7 @@
           if (err?.code !== 'permission-denied') {
             console.warn('[Debt] Failed deleting debt logs from cloud:', err);
             if (typeof queueFailedSync === 'function') {
-              idArr.forEach(id => queueFailedSync('deleteDoc', 'debt_activities', id, null, false, true));
+              idArr.forEach(id => queueFailedSync('deleteDoc', 'debt_activities', id, null, false, true, opUid));
             }
           }
           return false;
