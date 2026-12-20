@@ -37,7 +37,7 @@
     integrity="sha384-fCAW/rDWORTbQXSiB7mOg0QtQ5c+r0f544y6XoKjuVva0nMBlCpNUjiFeG5iMdS3"
     crossorigin="anonymous"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/vfs_fonts.min.js" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="./style.css?v=7">
+  <link rel="stylesheet" href="./style.css?v=8">
   <script src="https://unpkg.com/twemoji@14.0.2/dist/twemoji.min.js" crossorigin="anonymous"></script>
 </head>
 
@@ -1353,20 +1353,34 @@
 
           <!-- Actions -->
           <div class="dpv-actions">
-            <button type="button" class="dpv-btn-primary" id="dpvAddTxBtn" onclick="openLendMoreModal()">
+            <button type="button" class="dpv-btn-primary" id="dpvAddTxBtn" onclick="openLendMoreModal()"
+              aria-label="Add Transaction">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
                 stroke-linecap="round">
                 <line x1="12" y1="5" x2="12" y2="19" />
                 <line x1="5" y1="12" x2="19" y2="12" />
               </svg>
-              Add Transaction
+              <span class="dpv-lbl-full">Add Transaction</span>
+              <span class="dpv-lbl-short" aria-hidden="true">Add Trans</span>
             </button>
-            <button type="button" class="dpv-btn-secondary" id="dpvRecordPayBtn" onclick="openRecordPaymentModal()">
+            <button type="button" class="dpv-btn-secondary" id="dpvRecordPayBtn" onclick="openRecordPaymentModal()"
+              aria-label="Record Payment">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
                 stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="20 6 9 17 4 12" />
               </svg>
-              Record Payment
+              <span class="dpv-lbl-full">Record Payment</span>
+              <span class="dpv-lbl-short" aria-hidden="true">Record Pay</span>
+            </button>
+            <button type="button" class="dpv-btn-secondary dpv-btn-writeoff" id="dpvWriteOffBtn"
+              onclick="openWriteOffModal()" aria-label="Write Off">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <line x1="8" y1="12" x2="16" y2="12" />
+              </svg>
+              <span class="dpv-lbl-full">Write Off</span>
+              <span class="dpv-lbl-short" aria-hidden="true">Write Off</span>
             </button>
           </div>
 
@@ -1672,6 +1686,45 @@
             <div class="dv-modal-actions">
               <button type="button" class="dv-btn-cancel" onclick="closePaymentModal()">Cancel</button>
               <button type="submit" class="dv-btn-save" id="debtPaymentSaveBtn">Record Payment</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Modal: Write Off / Waive Balance -->
+      <div class="bk dv-modal-backdrop" id="debtWriteOffModal" onclick="if(event.target===this)closeWriteOffModal()">
+        <div class="mo dv-modal" role="dialog" aria-modal="true" aria-labelledby="debtWriteOffModalTitle">
+          <div class="dv-modal-header">
+            <div class="dv-modal-title" id="debtWriteOffModalTitle">Write Off Balance</div>
+            <button type="button" class="mc2" onclick="closeWriteOffModal()" aria-label="Close">×</button>
+          </div>
+          <form onsubmit="event.preventDefault(); saveWriteOff();" novalidate>
+            <input type="hidden" id="debtWriteOffRecordId">
+            <div class="dv-writeoff-desc" id="debtWriteOffDesc"></div>
+            <div class="dv-label-row">
+              <label class="dv-label" for="writeOffAmount">Amount (&#8377;) <span class="dv-req">*</span></label>
+              <button type="button" class="dv-quick-fill" id="writeOffFullBtn" onclick="fillFullWriteOff()"
+                style="display:none;">Full balance</button>
+            </div>
+            <input type="number" id="writeOffAmount" class="dv-input" placeholder="0.00" min="0.01" step="0.01"
+              inputmode="decimal">
+            <div class="dv-field-err" id="debtWriteOffAmtErr" style="display:none;"></div>
+
+            <label class="dv-label" for="writeOffDate">Date</label>
+            <input type="date" id="writeOffDate" class="dv-input">
+
+            <label class="dv-label" for="writeOffNote">Note (optional)</label>
+            <input type="text" id="writeOffNote" class="dv-input" placeholder="e.g. Forgiven remaining balance"
+              maxlength="120">
+
+            <label class="dv-check-row" id="writeOffSyncFluxWrap">
+              <input type="checkbox" id="writeOffSyncFlux" checked>
+              <span>Also log in Flux transactions <span class="dv-check-hint" id="writeOffSyncHint"></span></span>
+            </label>
+
+            <div class="dv-modal-actions">
+              <button type="button" class="dv-btn-cancel" onclick="closeWriteOffModal()">Cancel</button>
+              <button type="submit" class="dv-btn-save dv-btn-writeoff-confirm" id="debtWriteOffSaveBtn">Write Off</button>
             </div>
           </form>
         </div>
@@ -5663,6 +5716,7 @@
       if (document.getElementById('cropperModal')?.classList.contains('vis')) { closeCropper(); return; }
       if (document.getElementById('receiptViewerMod')?.classList.contains('op')) { closeReceiptViewer(); return; }
       if (document.getElementById('confirmMod').classList.contains('op')) { closeConfirm(); return; }
+      if (document.getElementById('debtWriteOffModal')?.classList.contains('op')) { closeWriteOffModal(); return; }
       if (document.getElementById('debtPaymentModal')?.classList.contains('op')) { closePaymentModal(); return; }
       if (document.getElementById('debtLendModal')?.classList.contains('op')) { closeLendMoreModal(); return; }
       if (document.getElementById('debtPersonModal')?.classList.contains('op')) { closeDebtPersonModal(); return; }
@@ -5694,6 +5748,7 @@
         ['cropperModal', 'vis'],
         ['receiptViewerMod', 'op'],
         ['confirmMod', 'op'],
+        ['debtWriteOffModal', 'op'],
         ['debtPaymentModal', 'op'],
         ['debtLendModal', 'op'],
         ['debtPersonModal', 'op'],
@@ -13579,6 +13634,7 @@
       if (tab !== 'debts') {
         if (typeof closePersonMenu === 'function') closePersonMenu();
         if (typeof closeDebtPersonModal === 'function') closeDebtPersonModal();
+        if (typeof closeWriteOffModal === 'function') closeWriteOffModal();
         if (typeof closePaymentModal === 'function') closePaymentModal();
         if (typeof closeLendMoreModal === 'function') closeLendMoreModal();
         if (typeof closeDebtActivityLog === 'function') closeDebtActivityLog(true);
@@ -14853,6 +14909,7 @@
     let _settlingDebtPerson = false;
     let _savingDebtPerson = false;
     let _savingDebtPayment = false;
+    let _savingDebtWriteOff = false;
     let _savingDebtLend = false;
     let debtLogSelectionMode = false;
     let selectedDebtLogs = new Set();
@@ -15222,6 +15279,7 @@
       const legacyInit = (!hasInitialRec && Number(p.initialAmount) > 0) ? dvRound2(p.initialAmount) : 0;
 
       let net = legacyInit > 0 ? (p.role === 'lender' ? -legacyInit : legacyInit) : 0;
+      let lastNonZeroRole = net > 0 ? 'borrower' : (net < 0 ? 'lender' : '');
       let repaidTotal = 0;
       const modifiedRecs = [];
 
@@ -15234,7 +15292,7 @@
         } else if (r.type === 'settlement') {
           repaidTotal = dvRound2(repaidTotal + Math.abs(net));
           net = 0;
-        } else if (r.type === 'repayment') {
+        } else if (r.type === 'repayment' || r.type === 'write_off') {
           if (r.direction === 'received') {
             net = dvRound2(net - amt);
           } else if (r.direction === 'paid') {
@@ -15243,8 +15301,13 @@
             // Infer direction for legacy repayment records without explicit direction
             net = net < 0 ? dvRound2(net + amt) : dvRound2(net - amt);
           }
-          repaidTotal = dvRound2(repaidTotal + amt);
+          if (r.type === 'repayment') {
+            repaidTotal = dvRound2(repaidTotal + amt);
+          }
         }
+
+        if (net > 0) lastNonZeroRole = 'borrower';
+        else if (net < 0) lastNonZeroRole = 'lender';
 
         const displayBal = dvRound2(Math.abs(net));
         if (r.runningBalance !== displayBal) {
@@ -15263,6 +15326,8 @@
         p.role = 'lender';
       } else if (pRecs.length === 0 && legacyInit === 0) {
         p.role = '';
+      } else if (!p.role && lastNonZeroRole) {
+        p.role = lastNonZeroRole;
       }
 
       if (pRecs.length > 0 && absBal === 0) {
@@ -15314,7 +15379,7 @@
           net = dvRound2(net - amt);
         } else if (r.type === 'settlement') {
           net = 0;
-        } else if (r.type === 'repayment') {
+        } else if (r.type === 'repayment' || r.type === 'write_off') {
           if (r.direction === 'received') net = dvRound2(net - amt);
           else if (r.direction === 'paid') net = dvRound2(net + amt);
           else net = net < 0 ? dvRound2(net + amt) : dvRound2(net - amt);
@@ -15370,6 +15435,12 @@
         + (applyLegacyToCycle && p.role === 'lender' ? legacyInit : 0)
       );
 
+      const cycleWrittenOff = dvRound2(
+        activeCycleRecs
+          .filter(r => r.type === 'write_off')
+          .reduce((s, r) => dvRound2(s + (r.amount || 0)), 0)
+      );
+
       const trackedPos = isSettled ? lastSettledPos : cyclePos;
       const trackedNeg = isSettled ? lastSettledNeg : cycleNeg;
       const rawSideTotal = isOwed ? Math.max(cycleGiven, trackedPos) : Math.max(cycleTaken, trackedNeg);
@@ -15387,6 +15458,7 @@
         takenTotal,
         cycleGiven,
         cycleTaken,
+        cycleWrittenOff,
         sideTotal,
         cleared,
         progPct,
@@ -15778,6 +15850,10 @@
     }
 
     function formatDebtRecTitle(r, isOwed) {
+      if (r.type === 'write_off') {
+        const dir = r.direction || (isOwed ? 'received' : 'paid');
+        return dir === 'received' ? 'Balance Written Off' : 'Balance Waived';
+      }
       if (r.type === 'repayment') {
         const dir = r.direction || (isOwed ? 'received' : 'paid');
         return dir === 'received' ? 'Payment Received' : 'Payment Made';
@@ -15907,7 +15983,15 @@
       }
 
       const repaidEl = document.getElementById('dpvRepaidLabel');
-      if (repaidEl) repaidEl.textContent = 'Settled ' + dvFmt(m.cleared) + (m.sideTotal > 0 ? ' (' + m.progPct + '%)' : '');
+      if (repaidEl) {
+        if (m.cycleWrittenOff > 0) {
+          const paidOnly = Math.max(0, dvRound2(m.cleared - m.cycleWrittenOff));
+          const woWord = m.isOwed ? 'Written off ' : 'Waived ';
+          repaidEl.textContent = 'Settled ' + dvFmt(paidOnly) + ' \u00b7 ' + woWord + dvFmt(m.cycleWrittenOff);
+        } else {
+          repaidEl.textContent = 'Settled ' + dvFmt(m.cleared) + (m.sideTotal > 0 ? ' (' + m.progPct + '%)' : '');
+        }
+      }
       const totalEl = document.getElementById('dpvTotalLabel');
       if (totalEl) totalEl.textContent = 'Principal ' + dvFmt(m.sideTotal);
 
@@ -15915,6 +15999,12 @@
       if (recPayBtn) {
         recPayBtn.disabled = bal <= 0;
         recPayBtn.title = bal <= 0 ? 'No active balance to record payment against' : 'Record a payment';
+      }
+
+      const writeOffBtn = document.getElementById('dpvWriteOffBtn');
+      if (writeOffBtn) {
+        writeOffBtn.disabled = bal <= 0;
+        writeOffBtn.title = bal <= 0 ? 'No active balance to write off' : 'Write off remaining balance';
       }
 
       const sortEl = document.getElementById('dpvRecordsSort');
@@ -15929,21 +16019,27 @@
 
       rl.innerHTML = records.map(r => {
         const isRepay = r.type === 'repayment';
+        const isWriteOff = r.type === 'write_off';
         const isSettlementRec = r.type === 'settlement';
         const isGiven = r.type === 'lend_more' || r.type === 'initial_loan';
-        const rColor = (isRepay || isSettlementRec)
-          ? 'var(--in)'
-          : (isGiven ? 'var(--ac)' : 'var(--ex)');
-        const rBg = (isRepay || isSettlementRec)
-          ? 'var(--ib)'
-          : (isGiven ? 'var(--ag)' : 'var(--eb)');
         const repDir = r.direction || (m.isOwed ? 'received' : 'paid');
+        const rColor = isWriteOff
+          ? (repDir === 'paid' ? 'var(--in)' : 'var(--ex)')
+          : ((isRepay || isSettlementRec)
+            ? 'var(--in)'
+            : (isGiven ? 'var(--ac)' : 'var(--ex)'));
+        const rBg = isWriteOff
+          ? (repDir === 'paid' ? 'var(--ib)' : 'var(--eb)')
+          : ((isRepay || isSettlementRec)
+            ? 'var(--ib)'
+            : (isGiven ? 'var(--ag)' : 'var(--eb)'));
         const rSign = (isRepay && repDir === 'received') ? '+' : '';
 
         const arrowInward = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="' + rColor + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="7" x2="7" y2="17"/><polyline points="17 17 7 17 7 7"/></svg>';
         const arrowOutward = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="' + rColor + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>';
         const checkIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="' + rColor + '" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
-        const rIcon = isSettlementRec ? checkIcon : (isRepay ? arrowInward : arrowOutward);
+        const writeOffIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="' + rColor + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="8" y1="12" x2="16" y2="12"/></svg>';
+        const rIcon = isWriteOff ? writeOffIcon : (isSettlementRec ? checkIcon : (isRepay ? arrowInward : arrowOutward));
 
         const rTitle = formatDebtRecTitle(r, m.isOwed);
         const modePill = r.mode && r.mode !== 'other' ? ('<span class="dpv-mode-pill">' + dvEscape(r.mode) + '</span>') : '';
@@ -16610,6 +16706,364 @@
       }
     }
 
+    function _getWriteOffCap(p, editRec) {
+      const curBal = dvRound2(p.currentBalance || 0);
+      if (!editRec) return curBal;
+      const curNet = p.role === 'lender' ? -curBal : curBal;
+      const dir = editRec.direction || (p.role === 'lender' ? 'paid' : 'received');
+      const netWithout = dir === 'received'
+        ? dvRound2(curNet + dvRound2(editRec.amount || 0))
+        : dvRound2(curNet - dvRound2(editRec.amount || 0));
+      const sameSideCap = dir === 'received' ? Math.max(0, netWithout) : Math.max(0, -netWithout);
+      return Math.max(dvRound2(editRec.amount || 0), sameSideCap);
+    }
+
+    function fillFullWriteOff() {
+      const p = debtPersons.find(x => x.id === _currentDebtPersonId);
+      if (!p) return;
+      const editId = document.getElementById('debtWriteOffRecordId').value;
+      const editRec = editId ? debtRecords.find(r => r.id === editId && r.personId === p.id) : null;
+      const maxAmt = _getWriteOffCap(p, editRec);
+      if (maxAmt > 0) {
+        const inp = document.getElementById('writeOffAmount');
+        if (inp) {
+          inp.value = String(maxAmt);
+          clearDebtFieldError('writeOffAmount', 'debtWriteOffAmtErr');
+        }
+      }
+    }
+
+    function openWriteOffModal(editRecordId) {
+      const p = debtPersons.find(x => x.id === _currentDebtPersonId);
+      if (!p) return;
+      clearDebtFieldError('writeOffAmount', 'debtWriteOffAmtErr');
+
+      const rec = editRecordId ? debtRecords.find(r => r.id === editRecordId && r.personId === p.id && r.type === 'write_off') : null;
+      const bal = dvRound2(p.currentBalance || 0);
+      if (!rec && bal <= 0) {
+        dvToast('No active balance to write off.', 'ok');
+        return;
+      }
+
+      const dir = rec
+        ? (rec.direction || (p.role === 'lender' ? 'paid' : 'received'))
+        : (p.role === 'lender' ? 'paid' : 'received');
+      const isReceivable = dir === 'received';
+
+      document.getElementById('debtWriteOffRecordId').value = rec ? rec.id : '';
+      document.getElementById('debtWriteOffModalTitle').textContent = rec
+        ? (isReceivable ? 'Edit Write-Off' : 'Edit Waiver')
+        : (isReceivable ? 'Write Off Balance' : 'Record Balance Waiver');
+
+      const descEl = document.getElementById('debtWriteOffDesc');
+      if (descEl) {
+        descEl.textContent = rec
+          ? (isReceivable
+            ? 'Adjust the balance written off for ' + p.name + '.'
+            : 'Adjust the balance waived by ' + p.name + '.')
+          : (isReceivable
+            ? 'Forgive the remaining ' + dvFmt(bal) + ' receivable from ' + p.name + ' and close the balance.'
+            : 'Record that ' + p.name + ' waived the remaining ' + dvFmt(bal) + ' payable to close the balance.');
+      }
+
+      const saveBtn = document.getElementById('debtWriteOffSaveBtn');
+      if (saveBtn) {
+        saveBtn.textContent = rec
+          ? (isReceivable ? 'Update Write-Off' : 'Update Waiver')
+          : (isReceivable ? 'Write Off' : 'Record Waiver');
+        saveBtn.classList.toggle('is-waiver', !isReceivable);
+      }
+
+      document.getElementById('writeOffAmount').value = rec ? String(dvRound2(rec.amount)) : String(bal);
+      document.getElementById('writeOffDate').value = (rec && rec.date) ? rec.date : dvTodayISO();
+      const noteInp = document.getElementById('writeOffNote');
+      if (noteInp) {
+        noteInp.value = rec ? (rec.note || '') : '';
+        noteInp.placeholder = isReceivable ? 'e.g. Forgiven remaining balance' : 'e.g. Waived by counterparty';
+      }
+
+      const fullBtn = document.getElementById('writeOffFullBtn');
+      const maxAmt = _getWriteOffCap(p, rec);
+      if (fullBtn) {
+        if (maxAmt > 0) {
+          fullBtn.textContent = 'Full (' + dvFmt(maxAmt) + ')';
+          fullBtn.style.display = 'inline-block';
+        } else {
+          fullBtn.style.display = 'none';
+        }
+      }
+
+      const syncCb = document.getElementById('writeOffSyncFlux');
+      const syncWrap = document.getElementById('writeOffSyncFluxWrap');
+      const syncHint = document.getElementById('writeOffSyncHint');
+      if (syncCb) syncCb.checked = true;
+      if (syncWrap) syncWrap.style.display = rec ? 'none' : 'flex';
+      if (syncHint) {
+        const txLabel = isReceivable
+          ? ('Expense \u00b7 "Debt write-off: ' + p.name + '"')
+          : ('Income \u00b7 "Debt waived by ' + p.name + '"');
+        syncHint.textContent = userId ? ('(' + txLabel + ')') : '(requires Sign In)';
+      }
+
+      openDebtModal('debtWriteOffModal', 'writeOffAmount');
+    }
+
+    function closeWriteOffModal() {
+      closeDebtModal('debtWriteOffModal');
+    }
+
+    function saveWriteOff() {
+      if (_savingDebtWriteOff) return;
+      clearDebtFieldError('writeOffAmount', 'debtWriteOffAmtErr');
+
+      const amt = dvParseValidAmount('writeOffAmount', 'debtWriteOffAmtErr');
+      if (amt === null) return;
+
+      const pid = _currentDebtPersonId;
+      const p = debtPersons.find(x => x.id === pid);
+      if (!p) return;
+
+      const editId = document.getElementById('debtWriteOffRecordId').value;
+      const editRec = editId ? debtRecords.find(r => r.id === editId && r.personId === pid && r.type === 'write_off') : null;
+      if (editId && !editRec) return;
+
+      const maxAmt = _getWriteOffCap(p, editRec);
+      if (amt > maxAmt) {
+        setDebtFieldError('writeOffAmount', 'debtWriteOffAmtErr', 'Amount cannot exceed the remaining balance (' + dvFmt(maxAmt) + ').');
+        return;
+      }
+
+      const dir = editRec
+        ? (editRec.direction || (p.role === 'lender' ? 'paid' : 'received'))
+        : (p.role === 'lender' ? 'paid' : 'received');
+      const isReceivable = dir === 'received';
+      const dateVal = document.getElementById('writeOffDate').value || dvTodayISO();
+      const noteVal = document.getElementById('writeOffNote').value.trim();
+      const syncFlux = !editRec && Boolean(document.getElementById('writeOffSyncFlux')?.checked);
+
+      if (editRec) {
+        const editDiffs = dvBuildDiffs([
+          ['Amount', dvFmt(editRec.amount), dvFmt(amt)],
+          ['Date', dvFormatDate(editRec.date), dvFormatDate(dateVal)],
+          ['Note', editRec.note, noteVal]
+        ]);
+        if (!editDiffs.length) {
+          closeWriteOffModal();
+          return;
+        }
+      }
+
+      const curBal = dvRound2(p.currentBalance || 0);
+      const curNet = p.role === 'lender' ? -curBal : curBal;
+      const netWithout = editRec
+        ? (dir === 'received' ? dvRound2(curNet + dvRound2(editRec.amount || 0)) : dvRound2(curNet - dvRound2(editRec.amount || 0)))
+        : curNet;
+      const nextNet = dir === 'received' ? dvRound2(netWithout - amt) : dvRound2(netWithout + amt);
+      const remainingAfter = dvRound2(Math.abs(nextNet));
+
+      const txDesc = isReceivable ? ('Debt write-off: ' + p.name) : ('Debt waived by ' + p.name);
+      const txKindLabel = isReceivable ? 'Expense' : 'Income';
+
+      let msg;
+      if (editRec) {
+        msg = (isReceivable ? 'Update this write-off to ' : 'Update this waiver to ')
+          + dvFmt(amt) + ' for ' + p.name + '? '
+          + (remainingAfter === 0 ? 'Balance will be \u20b90 (settled).' : ('Remaining balance will be ' + dvFmt(remainingAfter) + '.'));
+      } else {
+        msg = (isReceivable
+          ? ('Write off ' + dvFmt(amt) + ' for ' + p.name + '? ')
+          : ('Record a waiver of ' + dvFmt(amt) + ' from ' + p.name + '? '))
+          + (remainingAfter === 0
+            ? 'This will bring the balance to \u20b90 and mark the account as settled.'
+            : ('Remaining balance will be ' + dvFmt(remainingAfter) + '.'));
+        if (syncFlux) {
+          msg += userId
+            ? (' A ' + txKindLabel.toLowerCase() + ' ("' + txDesc + '") will also be added to your Flux transactions.')
+            : ' Sign in is required to log in Flux transactions, so only the debt ledger will be updated.';
+        }
+      }
+
+      const metaText = (!editRec && syncFlux && userId)
+        ? (txDesc + ' \u00b7 ' + dvFmt(amt) + ' (' + txKindLabel + ')')
+        : (p.name + ' \u00b7 ' + (isReceivable ? 'Write-off ' : 'Waiver ') + dvFmt(amt) + (editRec ? '' : ' \u00b7 Ledger only'));
+
+      showConfirm(
+        editRec
+          ? (isReceivable ? 'Confirm Write-Off Update' : 'Confirm Waiver Update')
+          : (isReceivable ? 'Confirm Write-Off' : 'Confirm Waiver'),
+        msg,
+        () => _executeSaveWriteOff({ pid, editId: editRec ? editRec.id : '', dir, amt, dateVal, noteVal, syncFlux }),
+        isReceivable,
+        {
+          confirmLabel: editRec ? 'Confirm Update' : (isReceivable ? 'Confirm Write Off' : 'Confirm Waiver'),
+          cancelLabel: 'Go Back',
+          icon: isReceivable ? 'warn' : 'check',
+          metaText
+        }
+      );
+    }
+
+    async function _executeSaveWriteOff({ pid, editId, dir, amt, dateVal, noteVal, syncFlux }) {
+      if (_savingDebtWriteOff) return;
+      const p = debtPersons.find(x => x.id === pid);
+      if (!p) return;
+
+      const isReceivable = dir === 'received';
+      const btn = document.getElementById('debtWriteOffSaveBtn');
+      _savingDebtWriteOff = true;
+      if (btn) btn.disabled = true;
+
+      try {
+        let targetRec = null;
+        let editDiffs = [];
+        if (editId) {
+          targetRec = debtRecords.find(r => r.id === editId && r.personId === pid && r.type === 'write_off');
+          if (!targetRec) return;
+          editDiffs = dvBuildDiffs([
+            ['Amount', dvFmt(targetRec.amount), dvFmt(amt)],
+            ['Date', dvFormatDate(targetRec.date), dvFormatDate(dateVal)],
+            ['Note', targetRec.note, noteVal]
+          ]);
+          targetRec.amount = amt;
+          targetRec.date = dateVal;
+          targetRec.note = noteVal;
+          targetRec.mode = 'other';
+          if (!targetRec.direction) targetRec.direction = dir;
+        } else {
+          targetRec = {
+            id: dvId(),
+            personId: pid,
+            personName: p.name,
+            type: 'write_off',
+            direction: dir,
+            amount: amt,
+            date: dateVal,
+            note: noteVal,
+            mode: 'other',
+            runningBalance: 0,
+            createdAt: Date.now()
+          };
+          debtRecords.push(targetRec);
+        }
+
+        const { modifiedRecs } = recomputeDebtPersonState(pid);
+        saveDebtLocal();
+
+        const isNowSettled = !editId && p.status === 'settled' && p.currentBalance === 0;
+        if (editId) {
+          if (editDiffs.length > 0) {
+            writeDebtLog('EDIT', {
+              entity: 'write_off',
+              personId: pid,
+              personName: p.name,
+              recordId: targetRec.id,
+              direction: targetRec.direction,
+              amt,
+              mode: 'other',
+              date: dateVal,
+              note: noteVal,
+              m: 'Updated ' + (isReceivable ? 'write-off' : 'waiver') + ' entry for ' + p.name,
+              diffs: editDiffs
+            });
+          }
+        } else if (isNowSettled) {
+          writeDebtLog('SETTLE', {
+            entity: 'write_off',
+            personId: pid,
+            personName: p.name,
+            recordId: targetRec.id,
+            direction: dir,
+            amt,
+            mode: 'other',
+            date: dateVal,
+            note: noteVal,
+            m: (isReceivable ? 'Wrote off ' : 'Waived ') + dvFmt(amt) + ' remaining balance \u2014 ' + p.name + ' settled'
+          });
+        } else {
+          writeDebtLog('ADD', {
+            entity: 'write_off',
+            personId: pid,
+            personName: p.name,
+            recordId: targetRec.id,
+            direction: dir,
+            amt,
+            mode: 'other',
+            date: dateVal,
+            note: noteVal,
+            m: (isReceivable ? 'Wrote off ' : 'Waived ') + dvFmt(amt) + (isReceivable ? ' for ' : ' payable to ') + p.name
+          });
+        }
+
+        const recToSyncMap = new Map();
+        recToSyncMap.set(targetRec.id, targetRec);
+        modifiedRecs.forEach(r => recToSyncMap.set(r.id, r));
+
+        let fluxSyncNeedsSignIn = false;
+        if (!editId && syncFlux) {
+          if (userId && typeof setDoc !== 'undefined' && typeof doc !== 'undefined') {
+            const txId = typeof uid === 'function' ? uid() : dvId();
+            const txDir = isReceivable ? 'expense' : 'income';
+            const fluxTx = {
+              desc: isReceivable ? ('Debt write-off: ' + p.name) : ('Debt waived by ' + p.name),
+              amount: amt,
+              type: txDir,
+              cat: 'other',
+              mode: 'offline',
+              date: targetRec.date,
+              createdAt: Date.now()
+            };
+            if (typeof txs !== 'undefined' && Array.isArray(txs)) {
+              txs.unshift({ id: txId, ...fluxTx });
+              txs.sort((a, b) => {
+                const dDiff = (b.date || '').localeCompare(a.date || '');
+                return dDiff !== 0 ? dDiff : ((b.createdAt || 0) - (a.createdAt || 0));
+              });
+              if (typeof descCache !== 'undefined') descCache = null;
+              if (typeof debouncedRender === 'function') debouncedRender();
+            }
+            if (typeof writeLog === 'function') {
+              writeLog('ADD', { desc: fluxTx.desc, amt, cat: fluxTx.cat, date: fluxTx.date, mode: fluxTx.mode, type: txDir, eventId: '', receipts: 0 }, txDir);
+            }
+            const opUid = userId;
+            setDoc(doc(db, 'users', opUid, 'transactions', txId), fluxTx).catch(() => {
+              if (typeof queueFailedSync === 'function') {
+                queueFailedSync('setDoc', 'transactions', txId, fluxTx, false, true, opUid);
+              }
+            });
+          } else {
+            fluxSyncNeedsSignIn = true;
+          }
+        }
+
+        closeWriteOffModal();
+        refreshDebtViews();
+        checkDebtOverdueBadge();
+        _savingDebtWriteOff = false;
+        if (btn) btn.disabled = false;
+
+        const baseOkMsg = isNowSettled
+          ? ((isReceivable ? 'Balance written off' : 'Balance waived') + ' \u00b7 Account settled!')
+          : (editId
+            ? (isReceivable ? 'Write-off updated' : 'Waiver updated')
+            : (isReceivable ? 'Write-off recorded' : 'Waiver recorded'));
+        const okMsg = fluxSyncNeedsSignIn
+          ? ((isReceivable ? 'Write-off saved' : 'Waiver saved') + ' (sign in to log in Flux transactions)')
+          : baseOkMsg;
+        const offMsg = isNowSettled
+          ? 'Settled locally \u2014 will sync when online'
+          : (editId ? 'Updated locally \u2014 will sync when online' : 'Saved locally \u2014 will sync when online');
+
+        await finishDebtCloudSync(
+          () => [...Array.from(recToSyncMap.values()).map(r => syncDebtRecordCloud(r)), syncDebtPersonCloud(p)],
+          okMsg,
+          offMsg
+        );
+      } finally {
+        _savingDebtWriteOff = false;
+        if (btn) btn.disabled = false;
+      }
+    }
+
     function setLendTxType(t) {
       _lendTxType = t;
       const g = document.getElementById('lendTypeGive');
@@ -16781,7 +17235,9 @@
         dvToast('This system entry cannot be edited directly.', 'er');
         return;
       }
-      if (rec.type === 'repayment') {
+      if (rec.type === 'write_off') {
+        openWriteOffModal(recordId);
+      } else if (rec.type === 'repayment') {
         openRecordPaymentModal(recordId);
       } else {
         openLendMoreModal(null, recordId);
@@ -16823,9 +17279,11 @@
       const deletedLabel = formatDebtRecTitle(rec, isOwedBefore);
       const deletedEntity = rec.type === 'settlement'
         ? 'settlement'
-        : (rec.type === 'repayment'
-          ? 'payment'
-          : ((rec.type === 'borrow_more' || rec.type === 'initial_borrow') ? 'borrow' : 'lend'));
+        : (rec.type === 'write_off'
+          ? 'write_off'
+          : (rec.type === 'repayment'
+            ? 'payment'
+            : ((rec.type === 'borrow_more' || rec.type === 'initial_borrow') ? 'borrow' : 'lend')));
 
       debtRecords = debtRecords.filter(r => r.id !== recordId);
       const { person: p, modifiedRecs } = recomputeDebtPersonState(pid);
@@ -16908,6 +17366,9 @@
           let label;
           if (r.type === 'settlement') {
             label = 'Account settled';
+          } else if (r.type === 'write_off') {
+            const dir = r.direction || (isOwed ? 'received' : 'paid');
+            label = dir === 'received' ? 'Balance written off' : 'Balance waived';
           } else if (r.type === 'repayment') {
             const dir = r.direction || (isOwed ? 'received' : 'paid');
             label = dir === 'received' ? 'Payment received' : 'Payment sent';
@@ -17226,6 +17687,9 @@
         iconSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--in)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>';
       } else if (l.entity === 'borrow') {
         iconSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ex)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="7" x2="7" y2="17"/><polyline points="17 17 7 17 7 7"/></svg>';
+      } else if (l.entity === 'write_off') {
+        const woColor = l.direction === 'paid' ? 'var(--in)' : 'var(--ex)';
+        iconSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="' + woColor + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="8" y1="12" x2="16" y2="12"/></svg>';
       } else if (l.a === 'SETTLE' || l.entity === 'settlement') {
         iconSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--in)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
       } else {
@@ -17253,7 +17717,10 @@
       const pills = [];
       if (l.entity === 'lend') pills.push('<span class="log-pill log-pill-income">Receivable</span>');
       else if (l.entity === 'borrow') pills.push('<span class="log-pill log-pill-expense">Payable</span>');
-      else if (l.entity === 'settlement' || l.a === 'SETTLE') {
+      else if (l.entity === 'write_off') {
+        if (l.direction === 'paid') pills.push('<span class="log-pill log-pill-income">Waived</span>');
+        else pills.push('<span class="log-pill log-pill-expense">Write-Off</span>');
+      } else if (l.entity === 'settlement' || l.a === 'SETTLE') {
         pills.push('<span class="log-pill log-pill-income">' + (l.a === 'SETTLE' ? 'Settled' : 'Settlement') + '</span>');
       } else if (l.entity === 'payment') {
         if (l.direction === 'paid') pills.push('<span class="log-pill log-pill-expense">Payment Made</span>');
@@ -17333,7 +17800,7 @@
         } else if (filterVal === 'borrow') {
           if (l.entity !== 'borrow') return false;
         } else if (filterVal === 'payment') {
-          if (l.entity !== 'payment' && l.entity !== 'settlement' && l.a !== 'SETTLE') return false;
+          if (l.entity !== 'payment' && l.entity !== 'write_off' && l.entity !== 'settlement' && l.a !== 'SETTLE') return false;
         } else if (filterVal === 'person') {
           if (l.entity !== 'person') return false;
         }
@@ -17449,6 +17916,10 @@
     window.setPayMode = setPayMode;
     window.fillFullDebtPayment = fillFullDebtPayment;
     window.savePayment = savePayment;
+    window.openWriteOffModal = openWriteOffModal;
+    window.closeWriteOffModal = closeWriteOffModal;
+    window.fillFullWriteOff = fillFullWriteOff;
+    window.saveWriteOff = saveWriteOff;
     window.openLendMoreModal = openLendMoreModal;
     window.closeLendMoreModal = closeLendMoreModal;
     window.saveLendMore = saveLendMore;
@@ -17479,7 +17950,7 @@
       loadDebtLocal();
       loadDebtLogsLocal();
       checkDebtOverdueBadge();
-      [['debtPersonName', 'debtPersonNameErr'], ['paymentAmount', 'debtPaymentAmtErr'], ['lendAmount', 'debtLendAmtErr']].forEach(([inpId, errId]) => {
+      [['debtPersonName', 'debtPersonNameErr'], ['paymentAmount', 'debtPaymentAmtErr'], ['writeOffAmount', 'debtWriteOffAmtErr'], ['lendAmount', 'debtLendAmtErr']].forEach(([inpId, errId]) => {
         const el = document.getElementById(inpId);
         if (el) el.addEventListener('input', () => clearDebtFieldError(inpId, errId));
       });
