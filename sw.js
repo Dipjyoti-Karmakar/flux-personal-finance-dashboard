@@ -1,10 +1,10 @@
 // Flux Service Worker - Offline-first caching strategy
-// V66: Fix dashboard single-date filter blank space and compact input height
-const CACHE_NAME = 'flux-v66';
+// V67: Place current month above January in current year's Yearly Overview
+const CACHE_NAME = 'flux-v67';
 // Assets to pre-cache on install
 const PRE_CACHE = [
-  './?v=48',
-  './index.html?v=48',
+  './?v=49',
+  './index.html?v=49',
   './style.css?v=10',
   './manifest.json?v=7',
   './icon.svg?v=7',

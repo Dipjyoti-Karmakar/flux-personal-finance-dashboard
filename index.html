@@ -7768,17 +7768,20 @@
 
       // Preserve expanded yearly block and month card states before DOM rebuild
       const openYears = new Set();
-      const openMonths = new Map(); // yearId -> Set of mc element indices with .op-tx
+      const openMonths = new Map(); // yearId -> Set of month indices (0-11) with .op-tx
       area.querySelectorAll('.yb.op').forEach(el => {
         if (el.id) openYears.add(el.id);
       });
       area.querySelectorAll('.yb').forEach(ybEl => {
         if (!ybEl.id) return;
-        const allMc = ybEl.querySelectorAll('.mc');
-        if (ybEl.querySelectorAll('.mc.op-tx').length) {
-          const indices = new Set();
-          allMc.forEach((mc, idx) => { if (mc.classList.contains('op-tx')) indices.add(idx); });
-          openMonths.set(ybEl.id, indices);
+        const opMc = ybEl.querySelectorAll('.mc.op-tx');
+        if (opMc.length) {
+          const months = new Set();
+          opMc.forEach(mc => {
+            const m = parseInt(mc.dataset.month, 10);
+            if (!isNaN(m)) months.add(m);
+          });
+          if (months.size) openMonths.set(ybEl.id, months);
         }
       });
 
@@ -7793,16 +7796,15 @@
         // Remove no-anim after one frame so future user-toggled opens still animate
         requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('no-anim')));
       });
-      openMonths.forEach((indices, ybId) => {
+      openMonths.forEach((months, ybId) => {
         const ybEl = document.getElementById(ybId);
         if (!ybEl) return;
-        const mcEls = ybEl.querySelectorAll('.mc');
-        indices.forEach(idx => {
-          if (mcEls[idx]) {
-            mcEls[idx].classList.add('op-tx');
+        const yr = parseInt(ybId.replace('yb', ''), 10);
+        months.forEach(m => {
+          const mcEl = ybEl.querySelector(`.mc[data-month="${m}"]`);
+          if (mcEl) {
             // Re-inject lazy-loaded transaction list since innerHTML destroyed it
-            const yr = parseInt(ybId.replace('yb', ''));
-            lazyLoadMonthTxs(mcEls[idx], yr, idx);
+            lazyLoadMonthTxs(mcEl, yr, m);
           }
         });
       });
@@ -7831,7 +7833,10 @@
       });
       const mMax = Math.max(...mT, 1), lastM = isCur ? cM : 11;
       const sparks = mT.slice(0, lastM + 1).map((v, m) => { const h = Math.max(3, Math.round((v / mMax) * 28)); return `<div class="spk${isCur && m === cM ? ' cm' : ''}" style="height:${h}px" data-tip="${MN[m]}: ${fmtS(v)}"></div>`; }).join('');
-      const mnHTML = Array.from({ length: 12 }, (_, m) => mkMnCard(m, yr, yrMonths, isCur, cM, cD, todayISO, mMax, yrTot, cY, yrAvg, adaptiveMultiplier, lastCompletedYearActualTotal)).join('');
+      const monthOrder = isCur
+        ? [cM, ...Array.from({ length: cM }, (_, i) => i)]
+        : Array.from({ length: 12 }, (_, i) => i);
+      const mnHTML = monthOrder.map(m => mkMnCard(m, yr, yrMonths, isCur, cM, cD, todayISO, mMax, yrTot, cY, yrAvg, adaptiveMultiplier, lastCompletedYearActualTotal)).join('');
       const netClr = yrNet >= 0 ? 'var(--in)' : 'var(--ex)';
       const savRateHtml = yrSavRate !== null ? `<div class="ysi"><span class="ysl">Savings Rate</span><span class="ysv" style="color:${yrSavRate >= 0 ? 'var(--in)' : 'var(--ex)'}">${yrSavRate > 0 ? '+' : ''}${yrSavRate}%</span></div>` : '';
       return `<div class="yb${isCur ? ' cy' : ''}" id="yb${yr}"><div class="yh" onclick="togYr('yb${yr}')"><div style="display:flex;flex-direction:column;align-items:stretch;gap:4px;flex-shrink:0;"><span class="yl" style="text-align:center;">${yr}</span>${isCur ? '<span class="ytag">Current</span>' : ''}</div><div class="yrsum"><div class="ysi"><span class="ysl">Expenses</span><span class="ysv n">${fmtW(yrTot)}</span></div><div class="ysi"><span class="ysl">Income</span><span class="ysv p">${fmtW(yrTotInc)}</span></div><div class="ysi"><span class="ysl">Net</span><span class="ysv" style="color:${netClr}">${fmtW(Math.abs(yrNet))}</span></div>${savRateHtml}<div class="ysi"><span class="ysl">Avg/Day</span><span class="ysv u">${fmtS(yrAvg)}</span></div><div class="ysi"><span class="ysl">Active Days</span><span class="ysv" style="color:var(--mu)">${yrD}d</span></div><div class="ysi"><span class="ysl">Online</span><span class="ysv" style="color:var(--on)">${fmtW(yrO)}</span></div><div class="ysi"><span class="ysl">Offline</span><span class="ysv" style="color:var(--of)">${fmtW(yrF)}</span></div></div><div class="yspk">${sparks}</div><span class="ych">▼</span></div><div class="mng">${mnHTML}</div></div>`;
@@ -7905,7 +7910,7 @@
       const netRow = mInc > 0 || tot > 0 ? `<div class="ms"><span class="msl">Net</span><span class="msv" style="color:${netClr}">${fmtW(Math.abs(mNet))}</span></div>` : '';
       const savRateRow = mSavRate !== null ? `<div class="ms"><span class="msl">Savings</span><span class="msv h" style="color:${mSavRate >= 0 ? 'var(--in)' : 'var(--ex)'}">${mSavRate > 0 ? '+' : ''}${mSavRate}%</span></div>` : '';
 
-      return `<div class="mc${isCur ? ' cm2' : ''}" onclick="lazyLoadMonthTxs(this, ${yr}, ${m})">
+      return `<div class="mc${isCur ? ' cm2' : ''}" data-month="${m}" onclick="lazyLoadMonthTxs(this, ${yr}, ${m})">
     <div class="mct"><span class="mcn">${MF[m]} ${isCur ? '<span class="now-badge">● NOW</span>' : ''}</span><span class="mcv">${tot > 0 ? fmt(tot) : '—'}</span></div>
     <div class="mcs">
       <div class="ms"><span class="msl">Active</span><span class="msv">${days}/${dim}</span></div>
