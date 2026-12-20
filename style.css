@@ -10007,7 +10007,7 @@ body.mob-yearly-active #dashboardView > .ys {
   .app {
     margin-left: 250px !important;
     width: calc(100% - 250px) !important;
-    max-width: 1440px !important;
+    max-width: none !important;
     padding: 28px 36px 48px !important;
   }
 
