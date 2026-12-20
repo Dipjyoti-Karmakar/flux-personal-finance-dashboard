@@ -2932,7 +2932,7 @@
       }
 
       #singleDtWrap>div {
-        flex: 1 1 160px;
+        flex: 1 1 110px;
         min-width: 0;
       }
 
@@ -7765,15 +7765,14 @@
       flex: 1 1 100%;
     }
 
-    #singleDtWrap .cdt-clear-btn {
-      flex: 0 0 auto;
-      height: 44px;
+    #singleDtWrap .cdt-input {
+      height: 35px;
+      padding: 6px 10px !important;
     }
 
-    @media (max-width: 520px) {
-      #singleDtWrap .cdt-clear-btn {
-        height: 50px;
-      }
+    #singleDtWrap .cdt-clear-btn {
+      flex: 0 0 auto;
+      height: 35px;
     }
 
     /* ── Event TX Filter wrapper ── */
@@ -7801,6 +7800,7 @@
     .fltr-col {
       padding: 0;
       flex-direction: column;
+      flex-wrap: nowrap;
       align-items: stretch;
       border-bottom: none;
       overflow: visible;

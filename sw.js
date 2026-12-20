@@ -1,11 +1,11 @@
 // Flux Service Worker - Offline-first caching strategy
-// V65: Remove desktop .app max-width cap to eliminate right-side blank space
-const CACHE_NAME = 'flux-v65';
+// V66: Fix dashboard single-date filter blank space and compact input height
+const CACHE_NAME = 'flux-v66';
 // Assets to pre-cache on install
 const PRE_CACHE = [
-  './?v=47',
-  './index.html?v=47',
-  './style.css?v=9',
+  './?v=48',
+  './index.html?v=48',
+  './style.css?v=10',
   './manifest.json?v=7',
   './icon.svg?v=7',
   './icon-192.png?v=7',
@@ -29,7 +29,7 @@ self.addEventListener('install', (event) => {
         const fallback = [
           './',
           './index.html',
-          './style.css?v=9',
+          './style.css?v=10',
           './manifest.json?v=7',
           './icon.svg?v=7',
           './icon-192.png?v=7',
